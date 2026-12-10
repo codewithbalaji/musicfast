@@ -519,9 +519,10 @@ impl PlayerApp {
         let initial = rename.and_then(|id| self.playlists.get(id)).map(|p| p.name.clone()).unwrap_or_default();
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Playlist name").default_value(initial));
         let app = cx.entity();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_alert_dialog(cx, move |dialog, window, cx| {
             let (input, app) = (input.clone(), app.clone());
-            dialog.title(if rename.is_some() { "Rename playlist" } else { "New playlist" }).child(Input::new(&input)).on_ok(move |_, window, cx| {
+            input.update(cx, |s, cx| s.focus(window, cx));
+            dialog.confirm().title(if rename.is_some() { "Rename playlist" } else { "New playlist" }).child(Input::new(&input)).on_ok(move |_, window, cx| {
                 let name = input.read(cx).value().to_string();
                 app.update(cx, |t, cx| {
                     let r = match rename {
@@ -547,9 +548,9 @@ impl PlayerApp {
     pub fn delete_dialog(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(name) = self.playlists.get(id).map(|p| p.name.clone()) else { return };
         let app = cx.entity();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_alert_dialog(cx, move |dialog, _, _| {
             let app = app.clone();
-            dialog.title(format!("Delete \"{name}\"?")).on_ok(move |_, window, cx| {
+            dialog.confirm().ok_text("Delete").title(format!("Delete \"{name}\"?")).on_ok(move |_, window, cx| {
                 app.update(cx, |t, cx| {
                     t.playlists.delete(id);
                     t.playlists_changed(id, window, cx);
@@ -590,9 +591,10 @@ impl PlayerApp {
     fn path_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("/path/to/music"));
         let app = cx.entity();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_alert_dialog(cx, move |dialog, window, cx| {
             let (input, app) = (input.clone(), app.clone());
-            dialog.title("Add folder").child(Input::new(&input)).on_ok(move |_, window, cx| {
+            input.update(cx, |s, cx| s.focus(window, cx));
+            dialog.confirm().title("Add folder").child(Input::new(&input)).on_ok(move |_, window, cx| {
                 let path = PathBuf::from(input.read(cx).value().trim());
                 app.update(cx, |t, cx| t.add_path(&path, window, cx));
                 true
