@@ -1,7 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 extern crate gpui_kit as gpui; // gpui-kit macros expect `gpui::` paths
 
-// Modules are filled in by later steps; declared now so they can be built in parallel.
 mod audio;
 mod library;
 mod playlists;
@@ -17,7 +16,6 @@ const ACCENT: u32 = 0xF2DC2E;
 
 fn main() {
     env_logger::init();
-    log::info!("audio host: {:?}", rodio::cpal::default_host().id());
 
     gpui_kit::application().with_assets(gpui_kit_assets::AllAssets).run(|cx| {
         gpui_kit::init(cx);

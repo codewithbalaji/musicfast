@@ -103,11 +103,10 @@ impl Audio {
     }
 
     pub fn seek(&mut self, pos: Duration) -> Result<()> {
-        if self.ended {
-            if let Some(p) = self.loaded.clone() {
+        if self.ended
+            && let Some(p) = self.loaded.clone() {
                 self.load(&p, false)?;
             }
-        }
         self.player.try_seek(pos).map_err(|e| anyhow::anyhow!("seek failed: {e}"))
     }
 }

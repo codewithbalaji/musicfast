@@ -32,7 +32,7 @@ impl Playlists {
             .chars()
             .filter(|c| !c.is_control() && !matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'))
             .collect();
-        let n: String = n.trim().chars().take(100).collect();
+        let n: String = n.trim().chars().take(100).collect::<String>().trim_end().to_string();
         if n.is_empty() {
             return Err("Playlist name is empty".into());
         }

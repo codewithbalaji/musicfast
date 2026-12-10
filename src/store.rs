@@ -111,11 +111,10 @@ pub fn save<T: Serialize>(path: &Path, value: &T, writable: bool, bak_first: boo
     f.write_all(&bytes)?;
     f.sync_all()?;
     drop(f);
-    if bak_first && path.exists() {
-        if let Err(e) = std::fs::copy(path, sibling(".bak")) {
+    if bak_first && path.exists()
+        && let Err(e) = std::fs::copy(path, sibling(".bak")) {
             log::warn!("could not back up {}: {e}", path.display());
         }
-    }
     std::fs::rename(&tmp, path)
 }
 

@@ -85,11 +85,10 @@ impl PlayerApp {
         }
         // A hand-edited state file must not give a huge volume or a dangling view.
         state.volume = if state.volume.is_finite() { state.volume.clamp(0.0, 1.0) } else { 0.8 };
-        if let View::Playlist(id) = state.view {
-            if playlists.get(id).is_none() {
+        if let View::Playlist(id) = state.view
+            && playlists.get(id).is_none() {
                 state.view = View::Library;
             }
-        }
         let audio = match Audio::new() {
             Ok(a) => Some(a),
             Err(e) => {
@@ -173,6 +172,10 @@ impl PlayerApp {
 
     /// Reloads the last track paused at the saved position. Never autoplays; a missing file clears `current`.
     fn restore(&mut self, cx: &mut Context<Self>) {
+        // No audio device: keep the saved session untouched.
+        if self.audio.is_none() {
+            return;
+        }
         let Some(cur) = self.state.current.clone() else { return };
         let pos_ms = std::mem::take(&mut self.state.position_ms);
         let in_displayed = self.displayed.contains(&cur);
@@ -192,14 +195,12 @@ impl PlayerApp {
         }
         // Only seek inside the track; an unknown duration or a stale huge value restarts at 0.
         let total = self.total_ms();
-        if pos_ms > 0 && pos_ms < total {
-            if let Some(a) = self.audio.as_mut() {
-                if a.seek(Duration::from_millis(pos_ms)).is_ok() {
+        if pos_ms > 0 && pos_ms < total
+            && let Some(a) = self.audio.as_mut()
+                && a.seek(Duration::from_millis(pos_ms)).is_ok() {
                     self.pos = Duration::from_millis(pos_ms);
                     self.state.position_ms = pos_ms;
                 }
-            }
-        }
         self.load_art(cur, cx);
     }
 
@@ -243,25 +244,23 @@ impl PlayerApp {
     }
 
     fn save_state(&mut self) {
-        if let Some(a) = &self.audio {
-            if a.loaded.is_some() && !a.is_ended() {
-                self.state.position_ms = a.position().as_millis() as u64;
+        if let Some(a) = &self.audio
+            && a.loaded.is_some() {
+                // A finished track restarts from 0 next time.
+                self.state.position_ms = if a.is_ended() { 0 } else { a.position().as_millis() as u64 };
             }
-        }
         self.last_state_save = Instant::now();
-        if let Some(d) = &self.dir {
-            if let Err(e) = store::save(&d.join("state.json"), &self.state, self.st_w, false) {
+        if let Some(d) = &self.dir
+            && let Err(e) = store::save(&d.join("state.json"), &self.state, self.st_w, false) {
                 log::warn!("state save failed: {e}");
             }
-        }
     }
 
     fn save_library(&self) {
-        if let Some(d) = &self.dir {
-            if let Err(e) = store::save(&d.join("library.json"), &self.library, self.lib_w, false) {
+        if let Some(d) = &self.dir
+            && let Err(e) = store::save(&d.join("library.json"), &self.library, self.lib_w, false) {
                 log::warn!("library save failed: {e}");
             }
-        }
     }
 
     // ---- playback ----
@@ -408,11 +407,10 @@ impl PlayerApp {
             return;
         }
         let to = Duration::from_millis((f.clamp(0.0, 1.0) as f64 * ms as f64) as u64);
-        if let Some(a) = self.audio.as_mut() {
-            if let Err(e) = a.seek(to) {
+        if let Some(a) = self.audio.as_mut()
+            && let Err(e) = a.seek(to) {
                 log::warn!("seek failed: {e}");
             }
-        }
         self.save_state();
     }
 

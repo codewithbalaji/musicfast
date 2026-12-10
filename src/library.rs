@@ -45,11 +45,10 @@ fn read_track(p: &Path) -> Track {
         Ok(Ok(f)) => {
             t.duration_ms = f.properties().duration().as_millis() as u64;
             if let Some(tag) = f.primary_tag().or_else(|| f.first_tag()) {
-                if let Some(v) = tag.title() {
-                    if !v.is_empty() {
+                if let Some(v) = tag.title()
+                    && !v.is_empty() {
                         t.title = v.into_owned();
                     }
-                }
                 t.artist = tag.artist().map(|v| v.into_owned()).unwrap_or_default();
                 t.album = tag.album().map(|v| v.into_owned()).unwrap_or_default();
                 t.track_no = tag.track();
@@ -135,7 +134,7 @@ mod tests {
         write_sine(&d.join("b.WAV"), 3).unwrap();
         write_sine(&d.join("sub/c.wav"), 1).unwrap();
         std::fs::write(d.join("n.txt"), b"x").unwrap();
-        let t = scan(&[d.clone()]);
+        let t = scan(std::slice::from_ref(&d));
         assert_eq!(t.len(), 3);
         let mut titles: Vec<_> = t.iter().map(|t| t.title.as_str()).collect();
         titles.sort();

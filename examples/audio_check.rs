@@ -16,7 +16,7 @@ fn near(a: &Audio, want: f64, tol: f64, what: &str) -> Result<(), String> {
     if (got - want).abs() <= tol { Ok(()) } else { Err(format!("{what}: {got:.2}s")) }
 }
 
-fn check(a: &mut Audio, f: &PathBuf, dur: f64) -> Result<(), String> {
+fn check(a: &mut Audio, f: &std::path::Path, dur: f64) -> Result<(), String> {
     let e = |x: anyhow::Error| x.to_string();
     a.load(f, true).map_err(e)?;
     sleep(secs(1.5));
