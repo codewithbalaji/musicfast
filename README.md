@@ -46,6 +46,7 @@ There is no release yet: until v0.1.0 is published, [build from source](#build-f
 - Menu → *Add folder…* (native picker; a path box appears if there is none, for example on WSLg) → click a track.
 - The menu also has Library, playlists (New / Rename / Delete) and *Rescan library*.
 - Right-click a row: add to a playlist, or move / remove in a playlist.
+- Drag and drop: drop folders or audio files on the window. Library view adds the folder (or a file's folder); a playlist view also adds the tracks to that playlist. Dragging from Windows Explorer into a WSLg window probably doesn't work (not verified).
 - « hides the left panel; the bottom bar then shows mini controls.
 - Close the window with ✕: the process ends and the last state is saved.
 - On start, volume, shuffle, repeat, panel, view and the last track and position are restored (paused, never autoplay).
