@@ -21,6 +21,9 @@ impl Audio {
     pub fn new() -> Result<Audio> {
         #[allow(unused_mut)]
         let mut sink = DeviceSinkBuilder::open_default_sink()?;
+        sink.log_on_drop(false);
+        #[allow(unused_mut)]
+        let mut host = format!("{:?}", rodio::cpal::default_host().id());
         #[cfg(target_os = "linux")]
         {
             use rodio::cpal::{self, traits::HostTrait, HostId};
@@ -31,12 +34,14 @@ impl Audio {
                     .and_then(|h| h.default_output_device())
                     .and_then(|d| DeviceSinkBuilder::from_device(d).ok())
                     .and_then(|b| b.open_stream().ok());
-                if let Some(s) = pulse {
+                if let Some(mut s) = pulse {
+                    s.log_on_drop(false);
                     sink = s;
+                    host = "PulseAudio (retry)".into();
                 }
             }
         }
-        sink.log_on_drop(false);
+        log::info!("audio host: {host}");
         let player = Player::connect_new(sink.mixer());
         Ok(Audio { _sink: sink, player, loaded: None, ended: false })
     }
@@ -78,7 +83,7 @@ impl Audio {
         self.player.is_paused()
     }
     pub fn set_volume(&self, v: f32) {
-        self.player.set_volume(v);
+        self.player.set_volume(v.clamp(0.0, 1.0));
     }
     pub fn position(&self) -> Duration {
         self.player.get_pos()

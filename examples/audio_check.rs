@@ -69,13 +69,13 @@ fn main() {
     let mut bad = false;
     for f in &files {
         println!("{}", f.display());
-        // Duration isn't exposed by Audio; probe via rodio's decoder.
-        let dur = std::fs::File::open(f)
-            .ok()
-            .and_then(|h| rodio::Decoder::try_from(h).ok())
-            .and_then(|d| rodio::Source::total_duration(&d))
-            .map(|d| d.as_secs_f64())
-            .unwrap_or(30.0);
+        use lofty::file::AudioFile;
+        let dur = lofty::read_from_path(f).map(|t| t.properties().duration().as_secs_f64()).unwrap_or(0.0);
+        if dur < 12.0 {
+            bad = true;
+            println!("FAIL {}: unknown/short duration ({dur:.1}s, need >= 12s)", f.display());
+            continue;
+        }
         match check(&mut a, f, dur) {
             Ok(()) => println!("PASS {}", f.display()),
             Err(m) => {
