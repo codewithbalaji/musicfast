@@ -16,12 +16,22 @@ pub struct Queue {
 impl Queue {
     pub fn new(len: usize, start: usize, shuffle: bool, repeat: Repeat) -> Self {
         // shortcut: clock-seeded xorshift, not crypto-quality; fine for shuffle.
-        let seed = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(1);
         Self::with_seed(len, start, shuffle, repeat, seed)
     }
 
     pub fn with_seed(len: usize, start: usize, shuffle: bool, repeat: Repeat, seed: u64) -> Self {
-        let mut q = Queue { order: (0..len).collect(), pos: start.min(len.saturating_sub(1)), shuffle, repeat, rng: seed | 1, held: false };
+        let mut q = Queue {
+            order: (0..len).collect(),
+            pos: start.min(len.saturating_sub(1)),
+            shuffle,
+            repeat,
+            rng: seed | 1,
+            held: false,
+        };
         if shuffle && len > 0 {
             q.reshuffle(Some(q.pos));
         }

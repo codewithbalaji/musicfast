@@ -55,7 +55,9 @@ const APP_DIR: &str = "musicfast";
 const OLD_APP_DIR: &str = "rust-music-player";
 
 pub fn data_dir() -> Option<PathBuf> {
-    let env = std::env::var_os("MP_DATA_DIR").map(PathBuf::from).filter(|d| d.is_absolute());
+    let env = std::env::var_os("MP_DATA_DIR")
+        .map(PathBuf::from)
+        .filter(|d| d.is_absolute());
     let plat = dirs::data_dir();
     let dir = match (&env, &plat) {
         // An absolute MP_DATA_DIR never migrates.
@@ -74,7 +76,11 @@ pub fn data_dir() -> Option<PathBuf> {
 fn migrate_dir(old: &Path, new: &Path) -> PathBuf {
     if std::fs::symlink_metadata(new).is_ok() {
         if old.is_dir() {
-            log::info!("both {} and {} exist; using the latter, old one left in place", old.display(), new.display());
+            log::info!(
+                "both {} and {} exist; using the latter, old one left in place",
+                old.display(),
+                new.display()
+            );
         }
         return new.to_path_buf();
     }
@@ -82,7 +88,10 @@ fn migrate_dir(old: &Path, new: &Path) -> PathBuf {
         return new.to_path_buf();
     }
     let Some(lock) = acquire_lock(old) else {
-        log::warn!("old data folder {} is busy; not moving it this session", old.display());
+        log::warn!(
+            "old data folder {} is busy; not moving it this session",
+            old.display()
+        );
         return fallback(old, new);
     };
     // Windows cannot rename a folder with an open handle inside.
@@ -104,12 +113,21 @@ fn migrate_dir(old: &Path, new: &Path) -> PathBuf {
 
 /// A racing instance may have moved `old` after `migrate_dir` chose it: never let `create_dir_all` recreate it.
 fn existing_or_new(dir: PathBuf, new: PathBuf) -> PathBuf {
-    if dir != new && !dir.is_dir() { new } else { dir }
+    if dir != new && !dir.is_dir() {
+        new
+    } else {
+        dir
+    }
 }
 
 /// `new`, unless `old` is still a folder and `new` doesn't exist. Never resurrects a vanished `old`.
 fn fallback(old: &Path, new: &Path) -> PathBuf {
-    if std::fs::symlink_metadata(new).is_ok() || !old.is_dir() { new } else { old }.to_path_buf()
+    if std::fs::symlink_metadata(new).is_ok() || !old.is_dir() {
+        new
+    } else {
+        old
+    }
+    .to_path_buf()
 }
 
 /// The override counts only if non-empty and absolute; otherwise use the platform dir.
@@ -122,7 +140,12 @@ fn resolve_dir(env: Option<std::ffi::OsString>, platform: Option<PathBuf>) -> Op
 
 /// Keep the returned handle for the whole session; `None` means another instance holds it.
 pub fn acquire_lock(dir: &Path) -> Option<File> {
-    let f = OpenOptions::new().create(true).write(true).truncate(false).open(dir.join("lock")).ok()?;
+    let f = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(dir.join("lock"))
+        .ok()?;
     f.try_lock().ok()?;
     Some(f)
 }
@@ -132,19 +155,40 @@ pub fn load<T: Default + DeserializeOwned>(path: &Path) -> (T, bool, Option<Stri
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) if e.kind() == ErrorKind::NotFound => return (T::default(), true, None),
-        Err(e) => return (T::default(), false, Some(format!("Cannot read {}: {e}", path.display()))),
+        Err(e) => {
+            return (
+                T::default(),
+                false,
+                Some(format!("Cannot read {}: {e}", path.display())),
+            );
+        }
     };
     match serde_json::from_slice(&bytes) {
         Ok(v) => (v, true, None),
         Err(e) => {
-            let secs = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let secs = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
             let mut name = path.as_os_str().to_owned();
             name.push(format!(".corrupt-{secs}"));
             let dest = PathBuf::from(name);
             // Parse error: keep the original, start fresh. If the rename fails, don't overwrite it.
             let (writable, msg) = match std::fs::rename(path, &dest) {
-                Ok(()) => (true, format!("{} was corrupt ({e}); saved as {}", path.display(), dest.display())),
-                Err(r) => (false, format!("{} is corrupt ({e}) and could not be moved: {r}", path.display())),
+                Ok(()) => (
+                    true,
+                    format!(
+                        "{} was corrupt ({e}); saved as {}",
+                        path.display(),
+                        dest.display()
+                    ),
+                ),
+                Err(r) => (
+                    false,
+                    format!(
+                        "{} is corrupt ({e}) and could not be moved: {r}",
+                        path.display()
+                    ),
+                ),
             };
             (T::default(), writable, Some(msg))
         }
@@ -152,7 +196,12 @@ pub fn load<T: Default + DeserializeOwned>(path: &Path) -> (T, bool, Option<Stri
 }
 
 /// Atomic write. No-op when not writable. `bak_first` copies the existing file to `<file>.bak` first.
-pub fn save<T: Serialize>(path: &Path, value: &T, writable: bool, bak_first: bool) -> std::io::Result<()> {
+pub fn save<T: Serialize>(
+    path: &Path,
+    value: &T,
+    writable: bool,
+    bak_first: bool,
+) -> std::io::Result<()> {
     if !writable {
         return Ok(());
     }
@@ -167,10 +216,12 @@ pub fn save<T: Serialize>(path: &Path, value: &T, writable: bool, bak_first: boo
     f.write_all(&bytes)?;
     f.sync_all()?;
     drop(f);
-    if bak_first && path.exists()
-        && let Err(e) = std::fs::copy(path, sibling(".bak")) {
-            log::warn!("could not back up {}: {e}", path.display());
-        }
+    if bak_first
+        && path.exists()
+        && let Err(e) = std::fs::copy(path, sibling(".bak"))
+    {
+        log::warn!("could not back up {}: {e}", path.display());
+    }
     std::fs::rename(&tmp, path)
 }
 
@@ -294,10 +345,28 @@ mod tests {
     #[test]
     fn roundtrip() {
         let d = tmp("roundtrip");
-        let s = State { volume: 0.3, shuffle: true, repeat: Repeat::All, view: View::Playlist(2), current: Some("a.mp3".into()), position_ms: 9, ..State::default() };
+        let s = State {
+            volume: 0.3,
+            shuffle: true,
+            repeat: Repeat::All,
+            view: View::Playlist(2),
+            current: Some("a.mp3".into()),
+            position_ms: 9,
+            ..State::default()
+        };
         save(&d.join("s.json"), &s, true, false).unwrap();
         assert_eq!(load::<State>(&d.join("s.json")), (s, true, None));
-        let l = Library { folders: vec!["/m".into()], tracks: vec![Track { path: "/m/a.mp3".into(), title: "t".into(), track_no: Some(1), duration_ms: 5, ..Default::default() }], ..Default::default() };
+        let l = Library {
+            folders: vec!["/m".into()],
+            tracks: vec![Track {
+                path: "/m/a.mp3".into(),
+                title: "t".into(),
+                track_no: Some(1),
+                duration_ms: 5,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
         save(&d.join("l.json"), &l, true, false).unwrap();
         assert_eq!(load::<Library>(&d.join("l.json")).0, l);
         let p = Playlists::default();
@@ -308,7 +377,10 @@ mod tests {
     #[test]
     fn missing_file_is_default_writable() {
         let d = tmp("missing");
-        assert_eq!(load::<State>(&d.join("x.json")), (State::default(), true, None));
+        assert_eq!(
+            load::<State>(&d.join("x.json")),
+            (State::default(), true, None)
+        );
     }
 
     #[test]
@@ -319,7 +391,11 @@ mod tests {
         let (v, w, warn) = load::<State>(&f);
         assert_eq!(v, State::default());
         assert!(w && warn.is_some() && !f.exists());
-        let kept: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().contains(".corrupt-")).collect();
+        let kept: Vec<_> = std::fs::read_dir(&d)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.to_string_lossy().contains(".corrupt-"))
+            .collect();
         assert_eq!(kept.len(), 1);
         assert_eq!(std::fs::read(&kept[0]).unwrap(), b"{not json");
     }
@@ -341,7 +417,16 @@ mod tests {
         std::fs::write(&f, b"original").unwrap();
         save(&f, &State::default(), true, true).unwrap();
         assert_eq!(std::fs::read(d.join("p.json.bak")).unwrap(), b"original");
-        save(&f, &State { volume: 0.1, ..State::default() }, true, false).unwrap();
+        save(
+            &f,
+            &State {
+                volume: 0.1,
+                ..State::default()
+            },
+            true,
+            false,
+        )
+        .unwrap();
         assert_eq!(std::fs::read(d.join("p.json.bak")).unwrap(), b"original");
     }
 

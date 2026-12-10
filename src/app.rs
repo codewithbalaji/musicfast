@@ -60,7 +60,10 @@ const ROOT_MSG: &str = "Can't add a drive or filesystem root; drop a folder or a
 
 /// Without the lock this instance must not rename or write anything.
 fn read_only<T: Default + serde::de::DeserializeOwned>(path: &Path) -> T {
-    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 
 impl PlayerApp {
@@ -78,8 +81,14 @@ impl PlayerApp {
                 (library, playlists, state, lib_w, pl_w, st_w) = (l, p, s, w1, w2, w3);
             }
             (Some(d), None) => {
-                notes.push("Already running (or the data folder is locked); changes won't be saved".into());
-                (library, playlists, state) = (read_only(&d.join("library.json")), read_only(&d.join("playlists.json")), read_only(&d.join("state.json")));
+                notes.push(
+                    "Already running (or the data folder is locked); changes won't be saved".into(),
+                );
+                (library, playlists, state) = (
+                    read_only(&d.join("library.json")),
+                    read_only(&d.join("playlists.json")),
+                    read_only(&d.join("state.json")),
+                );
                 (lib_w, pl_w, st_w) = (false, false, false);
             }
             (None, _) => {
@@ -89,11 +98,16 @@ impl PlayerApp {
             }
         }
         // A hand-edited state file must not give a huge volume or a dangling view.
-        state.volume = if state.volume.is_finite() { state.volume.clamp(0.0, 1.0) } else { 0.8 };
+        state.volume = if state.volume.is_finite() {
+            state.volume.clamp(0.0, 1.0)
+        } else {
+            0.8
+        };
         if let View::Playlist(id) = state.view
-            && playlists.get(id).is_none() {
-                state.view = View::Library;
-            }
+            && playlists.get(id).is_none()
+        {
+            state.view = View::Library;
+        }
         let audio = match Audio::new() {
             Ok(a) => Some(a),
             Err(e) => {
@@ -107,7 +121,13 @@ impl PlayerApp {
         }
 
         let seek = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.001));
-        let volume = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.01).default_value(state.volume));
+        let volume = cx.new(|_| {
+            SliderState::new()
+                .min(0.)
+                .max(1.)
+                .step(0.01)
+                .default_value(state.volume)
+        });
         let subs = vec![
             cx.subscribe_in(&seek, window, |this, _, ev: &SliderEvent, _, cx| {
                 this.seeking = matches!(ev, SliderEvent::Change(_));
@@ -134,10 +154,17 @@ impl PlayerApp {
             }),
         ];
 
-        cx.spawn_in(window, async move |this, cx| loop {
-            cx.background_executor().timer(Duration::from_millis(200)).await;
-            if this.update_in(cx, |this, window, cx| this.tick(window, cx)).is_err() {
-                break;
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(200))
+                    .await;
+                if this
+                    .update_in(cx, |this, window, cx| this.tick(window, cx))
+                    .is_err()
+                {
+                    break;
+                }
             }
         })
         .detach();
@@ -183,15 +210,33 @@ impl PlayerApp {
         if self.audio.is_none() {
             return;
         }
-        let Some(cur) = self.state.current.clone() else { return };
+        let Some(cur) = self.state.current.clone() else {
+            return;
+        };
         let pos_ms = std::mem::take(&mut self.state.position_ms);
         let in_displayed = self.displayed.contains(&cur);
-        let list: Vec<PathBuf> = if in_displayed { self.displayed.clone() } else { self.library.tracks.iter().map(|t| t.path.clone()).collect() };
+        let list: Vec<PathBuf> = if in_displayed {
+            self.displayed.clone()
+        } else {
+            self.library.tracks.iter().map(|t| t.path.clone()).collect()
+        };
         let loaded = list.iter().position(|p| *p == cur).is_some_and(|i| {
-            let ok = self.audio.as_mut().is_some_and(|a| a.load(&cur, false).is_ok());
+            let ok = self
+                .audio
+                .as_mut()
+                .is_some_and(|a| a.load(&cur, false).is_ok());
             if ok {
-                self.playing_view = if in_displayed { self.state.view } else { View::Library };
-                self.queue = Some(Queue::new(list.len(), i, self.state.shuffle, self.state.repeat));
+                self.playing_view = if in_displayed {
+                    self.state.view
+                } else {
+                    View::Library
+                };
+                self.queue = Some(Queue::new(
+                    list.len(),
+                    i,
+                    self.state.shuffle,
+                    self.state.repeat,
+                ));
                 self.playing_list = list.clone();
             }
             ok
@@ -202,31 +247,45 @@ impl PlayerApp {
         }
         // Only seek inside the track; an unknown duration or a stale huge value restarts at 0.
         let total = self.total_ms();
-        if pos_ms > 0 && pos_ms < total
+        if pos_ms > 0
+            && pos_ms < total
             && let Some(a) = self.audio.as_mut()
-                && a.seek(Duration::from_millis(pos_ms)).is_ok() {
-                    self.pos = Duration::from_millis(pos_ms);
-                    self.state.position_ms = pos_ms;
-                }
+            && a.seek(Duration::from_millis(pos_ms)).is_ok()
+        {
+            self.pos = Duration::from_millis(pos_ms);
+            self.state.position_ms = pos_ms;
+        }
         self.load_art(cur, cx);
     }
 
     // ---- data ----
 
     fn reindex(&mut self) {
-        self.index = self.library.tracks.iter().enumerate().map(|(i, t)| (t.path.clone(), i)).collect();
+        self.index = self
+            .library
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (t.path.clone(), i))
+            .collect();
         self.rebuild_displayed();
     }
 
     fn rebuild_displayed(&mut self) {
         self.displayed = match self.state.view {
-            View::Playlist(id) if self.playlists.get(id).is_some() => self.playlists.get(id).map(|p| p.tracks.clone()).unwrap_or_default(),
+            View::Playlist(id) if self.playlists.get(id).is_some() => self
+                .playlists
+                .get(id)
+                .map(|p| p.tracks.clone())
+                .unwrap_or_default(),
             _ => self.library.tracks.iter().map(|t| t.path.clone()).collect(),
         };
     }
 
     pub fn track(&self, path: &Path) -> Option<&Track> {
-        self.index.get(path).and_then(|&i| self.library.tracks.get(i))
+        self.index
+            .get(path)
+            .and_then(|&i| self.library.tracks.get(i))
     }
 
     pub fn current_path(&self) -> Option<&PathBuf> {
@@ -239,11 +298,17 @@ impl PlayerApp {
     }
 
     pub fn is_playing(&self) -> bool {
-        self.audio.as_ref().is_some_and(|a| a.loaded.is_some() && !a.is_paused() && !a.is_ended())
+        self.audio
+            .as_ref()
+            .is_some_and(|a| a.loaded.is_some() && !a.is_paused() && !a.is_ended())
     }
 
     fn total_ms(&self) -> u64 {
-        self.state.current.as_deref().and_then(|p| self.track(p)).map_or(0, |t| t.duration_ms)
+        self.state
+            .current
+            .as_deref()
+            .and_then(|p| self.track(p))
+            .map_or(0, |t| t.duration_ms)
     }
 
     pub fn total(&self) -> Duration {
@@ -252,22 +317,29 @@ impl PlayerApp {
 
     fn save_state(&mut self) {
         if let Some(a) = &self.audio
-            && a.loaded.is_some() {
-                // A finished track restarts from 0 next time.
-                self.state.position_ms = if a.is_ended() { 0 } else { a.position().as_millis() as u64 };
-            }
+            && a.loaded.is_some()
+        {
+            // A finished track restarts from 0 next time.
+            self.state.position_ms = if a.is_ended() {
+                0
+            } else {
+                a.position().as_millis() as u64
+            };
+        }
         self.last_state_save = Instant::now();
         if let Some(d) = &self.dir
-            && let Err(e) = store::save(&d.join("state.json"), &self.state, self.st_w, false) {
-                log::warn!("state save failed: {e}");
-            }
+            && let Err(e) = store::save(&d.join("state.json"), &self.state, self.st_w, false)
+        {
+            log::warn!("state save failed: {e}");
+        }
     }
 
     fn save_library(&self) {
         if let Some(d) = &self.dir
-            && let Err(e) = store::save(&d.join("library.json"), &self.library, self.lib_w, false) {
-                log::warn!("library save failed: {e}");
-            }
+            && let Err(e) = store::save(&d.join("library.json"), &self.library, self.lib_w, false)
+        {
+            log::warn!("library save failed: {e}");
+        }
     }
 
     // ---- playback ----
@@ -275,21 +347,40 @@ impl PlayerApp {
     pub fn play_row(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.playing_list = self.displayed.clone();
         self.playing_view = self.state.view;
-        self.queue = Some(Queue::new(self.playing_list.len(), i, self.state.shuffle, self.state.repeat));
+        self.queue = Some(Queue::new(
+            self.playing_list.len(),
+            i,
+            self.state.shuffle,
+            self.state.repeat,
+        ));
         self.load_current(true, false, window, cx);
     }
 
     /// Loads the queue's current track; broken files are skipped (forward, or backward when `back`),
     /// with at most 50 tries. One notification per call.
-    fn load_current(&mut self, play: bool, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn load_current(
+        &mut self,
+        play: bool,
+        back: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.art = None;
         let (mut fails, mut first) = (0usize, String::new());
         let mut loaded = false;
         for _ in 0..self.playing_list.len().min(50) {
-            let Some(path) = self.queue.as_ref().and_then(|q| q.current()).and_then(|i| self.playing_list.get(i)).cloned() else {
+            let Some(path) = self
+                .queue
+                .as_ref()
+                .and_then(|q| q.current())
+                .and_then(|i| self.playing_list.get(i))
+                .cloned()
+            else {
                 break;
             };
-            let Some(audio) = self.audio.as_mut() else { return };
+            let Some(audio) = self.audio.as_mut() else {
+                return;
+            };
             match audio.load(&path, play) {
                 Ok(()) => {
                     log::info!("playing {}", path.display());
@@ -303,7 +394,10 @@ impl PlayerApp {
                 Err(e) => {
                     log::warn!("cannot play {}: {e}", path.display());
                     if fails == 0 {
-                        first = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        first = path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
                     }
                     fails += 1;
                     let Some(q) = self.queue.as_mut() else { break };
@@ -335,7 +429,8 @@ impl PlayerApp {
             let art = task.await;
             this.update(cx, |this, cx| {
                 // A newer load may have replaced this track while we were reading.
-                let still = this.audio.as_ref().and_then(|a| a.loaded.as_deref()) == Some(path.as_path());
+                let still =
+                    this.audio.as_ref().and_then(|a| a.loaded.as_deref()) == Some(path.as_path());
                 if still {
                     this.art = art.map(|(f, b)| Arc::new(Image::from_bytes(f, b)));
                     cx.notify();
@@ -415,9 +510,10 @@ impl PlayerApp {
         }
         let to = Duration::from_millis((f.clamp(0.0, 1.0) as f64 * ms as f64) as u64);
         if let Some(a) = self.audio.as_mut()
-            && let Err(e) = a.seek(to) {
-                log::warn!("seek failed: {e}");
-            }
+            && let Err(e) = a.seek(to)
+        {
+            log::warn!("seek failed: {e}");
+        }
         self.save_state();
     }
 
@@ -432,10 +528,18 @@ impl PlayerApp {
             }
         }
         if let Some(a) = &self.audio {
-            self.pos = if a.is_ended() { self.total() } else { a.position() };
+            self.pos = if a.is_ended() {
+                self.total()
+            } else {
+                a.position()
+            };
             if !self.seeking {
                 let ms = self.total_ms();
-                let f = if ms == 0 { 0.0 } else { (self.pos.as_millis() as f32 / ms as f32).clamp(0.0, 1.0) };
+                let f = if ms == 0 {
+                    0.0
+                } else {
+                    (self.pos.as_millis() as f32 / ms as f32).clamp(0.0, 1.0)
+                };
                 self.seek.update(cx, |s, cx| s.set_value(f, window, cx));
             }
         }
@@ -464,7 +568,12 @@ impl PlayerApp {
     fn playlists_changed(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(d) = &self.dir {
             let bak_first = !self.bak_done;
-            match store::save(&d.join("playlists.json"), &self.playlists, self.pl_w, bak_first) {
+            match store::save(
+                &d.join("playlists.json"),
+                &self.playlists,
+                self.pl_w,
+                bak_first,
+            ) {
                 Ok(()) => self.bak_done |= bak_first && self.pl_w,
                 Err(e) => {
                     log::warn!("playlists save failed: {e}");
@@ -479,8 +588,16 @@ impl PlayerApp {
         // A deleted playing playlist keeps its old snapshot and queue, so Next still works.
         if self.playing_view == View::Playlist(id) && self.playlists.get(id).is_some() {
             let old = self.queue.as_ref().and_then(|q| q.current()).unwrap_or(0);
-            self.playing_list = self.playlists.get(id).map(|p| p.tracks.clone()).unwrap_or_default();
-            let at = self.state.current.as_ref().and_then(|c| self.playing_list.iter().position(|p| p == c));
+            self.playing_list = self
+                .playlists
+                .get(id)
+                .map(|p| p.tracks.clone())
+                .unwrap_or_default();
+            let at = self
+                .state
+                .current
+                .as_ref()
+                .and_then(|c| self.playing_list.iter().position(|p| p == c));
             let len = self.playing_list.len();
             // Current track removed: hold the slot so Next plays the row that moved into it.
             // shortcut: Prev after removing the last row skips one; add a back-hold if anyone notices.
@@ -497,13 +614,26 @@ impl PlayerApp {
         cx.notify();
     }
 
-    pub fn add_to_playlist(&mut self, id: u64, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn add_to_playlist(
+        &mut self,
+        id: u64,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.playlists.add(id, path) {
             self.playlists_changed(id, window, cx);
         }
     }
 
-    pub fn edit_playlist(&mut self, id: u64, idx: usize, op: PlaylistOp, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn edit_playlist(
+        &mut self,
+        id: u64,
+        idx: usize,
+        op: PlaylistOp,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let changed = match op {
             PlaylistOp::Up => self.playlists.move_up(id, idx),
             PlaylistOp::Down => self.playlists.move_down(id, idx),
@@ -515,49 +645,75 @@ impl PlayerApp {
     }
 
     /// `rename = Some(id)` renames that playlist, `None` creates a new one.
-    pub fn name_dialog(&mut self, rename: Option<u64>, window: &mut Window, cx: &mut Context<Self>) {
-        let initial = rename.and_then(|id| self.playlists.get(id)).map(|p| p.name.clone()).unwrap_or_default();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Playlist name").default_value(initial));
+    pub fn name_dialog(
+        &mut self,
+        rename: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let initial = rename
+            .and_then(|id| self.playlists.get(id))
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Playlist name")
+                .default_value(initial)
+        });
         let app = cx.entity();
         window.open_alert_dialog(cx, move |dialog, window, cx| {
             let (input, app) = (input.clone(), app.clone());
             input.update(cx, |s, cx| s.focus(window, cx));
-            dialog.confirm().title(if rename.is_some() { "Rename playlist" } else { "New playlist" }).child(Input::new(&input)).on_ok(move |_, window, cx| {
-                let name = input.read(cx).value().to_string();
-                app.update(cx, |t, cx| {
-                    let r = match rename {
-                        Some(id) => t.playlists.rename(id, &name).map(|()| id),
-                        None => t.playlists.create(&name),
-                    };
-                    match r {
-                        Ok(id) => {
-                            t.playlists_changed(id, window, cx);
-                            t.show_view(View::Playlist(id), cx);
-                            true
-                        }
-                        Err(e) => {
-                            window.push_notification(e, cx);
-                            false
-                        }
-                    }
+            dialog
+                .confirm()
+                .title(if rename.is_some() {
+                    "Rename playlist"
+                } else {
+                    "New playlist"
                 })
-            })
+                .child(Input::new(&input))
+                .on_ok(move |_, window, cx| {
+                    let name = input.read(cx).value().to_string();
+                    app.update(cx, |t, cx| {
+                        let r = match rename {
+                            Some(id) => t.playlists.rename(id, &name).map(|()| id),
+                            None => t.playlists.create(&name),
+                        };
+                        match r {
+                            Ok(id) => {
+                                t.playlists_changed(id, window, cx);
+                                t.show_view(View::Playlist(id), cx);
+                                true
+                            }
+                            Err(e) => {
+                                window.push_notification(e, cx);
+                                false
+                            }
+                        }
+                    })
+                })
         });
     }
 
     pub fn delete_dialog(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.playlists.get(id).map(|p| p.name.clone()) else { return };
+        let Some(name) = self.playlists.get(id).map(|p| p.name.clone()) else {
+            return;
+        };
         let app = cx.entity();
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let app = app.clone();
-            dialog.confirm().ok_text("Delete").title(format!("Delete \"{name}\"?")).on_ok(move |_, window, cx| {
-                app.update(cx, |t, cx| {
-                    t.playlists.delete(id);
-                    t.playlists_changed(id, window, cx);
-                    t.show_view(View::Library, cx);
-                });
-                true
-            })
+            dialog
+                .confirm()
+                .ok_text("Delete")
+                .title(format!("Delete \"{name}\"?"))
+                .on_ok(move |_, window, cx| {
+                    app.update(cx, |t, cx| {
+                        t.playlists.delete(id);
+                        t.playlists_changed(id, window, cx);
+                        t.show_view(View::Library, cx);
+                    });
+                    true
+                })
         });
     }
 
@@ -570,7 +726,12 @@ impl PlayerApp {
     // ---- folders ----
 
     pub fn add_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
         cx.spawn_in(window, async move |this, cx| {
             match rx.await {
                 Ok(Ok(Some(paths))) => {
@@ -594,11 +755,15 @@ impl PlayerApp {
         window.open_alert_dialog(cx, move |dialog, window, cx| {
             let (input, app) = (input.clone(), app.clone());
             input.update(cx, |s, cx| s.focus(window, cx));
-            dialog.confirm().title("Add folder").child(Input::new(&input)).on_ok(move |_, window, cx| {
-                let path = PathBuf::from(input.read(cx).value().trim());
-                app.update(cx, |t, cx| t.add_path(&path, window, cx));
-                true
-            })
+            dialog
+                .confirm()
+                .title("Add folder")
+                .child(Input::new(&input))
+                .on_ok(move |_, window, cx| {
+                    let path = PathBuf::from(input.read(cx).value().trim());
+                    app.update(cx, |t, cx| t.add_path(&path, window, cx));
+                    true
+                })
         });
     }
 
@@ -631,7 +796,10 @@ impl PlayerApp {
         }
         self.scanning = true;
         cx.notify();
-        let (folders, files) = (self.library.folders.clone(), self.library.extra_files.clone());
+        let (folders, files) = (
+            self.library.folders.clone(),
+            self.library.extra_files.clone(),
+        );
         let task = cx.background_spawn(async move { library::scan(&folders, &files) });
         cx.spawn_in(window, async move |this, cx| {
             let tracks = task.await;
@@ -668,16 +836,30 @@ impl PlayerApp {
     // ---- drag and drop ----
 
     /// Classifies in the background (slow network paths must not freeze the window), then applies.
-    pub fn handle_drop(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn handle_drop(
+        &mut self,
+        paths: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let view = self.state.view;
         cx.spawn_in(window, async move |this, cx| {
-            let d = cx.background_spawn(async move { library::classify(&paths) }).await;
-            this.update_in(cx, |t, w, cx| t.apply_drop(view, d, w, cx)).ok();
+            let d = cx
+                .background_spawn(async move { library::classify(&paths) })
+                .await;
+            this.update_in(cx, |t, w, cx| t.apply_drop(view, d, w, cx))
+                .ok();
         })
         .detach();
     }
 
-    fn apply_drop(&mut self, view: View, d: library::Dropped, window: &mut Window, cx: &mut Context<Self>) {
+    fn apply_drop(
+        &mut self,
+        view: View,
+        d: library::Dropped,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if d.skipped > 0 {
             window.push_notification(format!("Ignored {} unsupported item(s)", d.skipped), cx);
         }
@@ -724,10 +906,13 @@ impl PlayerApp {
                     self.pending_adds.push((id, dir));
                 }
                 let extra_before = self.library.extra_files.len();
-                let mut known: std::collections::HashSet<PathBuf> = self.library.extra_files.iter().cloned().collect();
+                let mut known: std::collections::HashSet<PathBuf> =
+                    self.library.extra_files.iter().cloned().collect();
                 for f in &d.files {
                     rescan |= !self.index.contains_key(f);
-                    if !self.library.folders.iter().any(|x| f.starts_with(x)) && known.insert(f.clone()) {
+                    if !self.library.folders.iter().any(|x| f.starts_with(x))
+                        && known.insert(f.clone())
+                    {
                         self.library.extra_files.push(f.clone());
                     }
                 }
@@ -735,7 +920,8 @@ impl PlayerApp {
                 if added {
                     self.playlists_changed(id, window, cx);
                 }
-                save = self.library.folders.len() != before || self.library.extra_files.len() != extra_before;
+                save = self.library.folders.len() != before
+                    || self.library.extra_files.len() != extra_before;
                 rescan |= save;
             }
         }
@@ -756,7 +942,13 @@ impl Render for PlayerApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _ = window;
         let hint = match self.state.view {
-            View::Playlist(id) if self.playlists.get(id).is_some() => format!("Drop to add to {}", self.playlists.get(id).map(|p| p.name.as_str()).unwrap_or_default()),
+            View::Playlist(id) if self.playlists.get(id).is_some() => format!(
+                "Drop to add to {}",
+                self.playlists
+                    .get(id)
+                    .map(|p| p.name.as_str())
+                    .unwrap_or_default()
+            ),
             _ => "Drop folder to add".to_string(),
         };
         div()

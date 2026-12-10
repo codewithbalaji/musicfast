@@ -35,7 +35,13 @@ impl Playlists {
             .chars()
             .filter(|c| !c.is_control() && !matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'))
             .collect();
-        let n: String = n.trim().chars().take(100).collect::<String>().trim_end().to_string();
+        let n: String = n
+            .trim()
+            .chars()
+            .take(100)
+            .collect::<String>()
+            .trim_end()
+            .to_string();
         if n.is_empty() {
             return Err("Playlist name is empty".into());
         }
@@ -43,7 +49,9 @@ impl Playlists {
     }
 
     fn name_taken(&self, name: &str, except: Option<u64>) -> bool {
-        self.lists.iter().any(|l| Some(l.id) != except && l.name.to_lowercase() == name.to_lowercase())
+        self.lists
+            .iter()
+            .any(|l| Some(l.id) != except && l.name.to_lowercase() == name.to_lowercase())
     }
 
     pub fn create(&mut self, name: &str) -> Result<u64, String> {
@@ -53,9 +61,15 @@ impl Playlists {
         }
         // ids start at 1 and are never reused, even if next_id was loaded as 0.
         let max = self.lists.iter().map(|l| l.id).max().unwrap_or(0);
-        let id = self.next_id.max(max.checked_add(1).ok_or("Too many playlists")?);
+        let id = self
+            .next_id
+            .max(max.checked_add(1).ok_or("Too many playlists")?);
         self.next_id = id.checked_add(1).ok_or("Too many playlists")?;
-        self.lists.push(Playlist { id, name, tracks: vec![] });
+        self.lists.push(Playlist {
+            id,
+            name,
+            tracks: vec![],
+        });
         Ok(id)
     }
 
@@ -87,16 +101,25 @@ impl Playlists {
 
     /// Adds paths in order, skipping ones already present (one HashSet: O(n) for big drops); true if any were added.
     pub fn add_many(&mut self, id: u64, paths: impl IntoIterator<Item = PathBuf>) -> bool {
-        let Some(l) = self.get_mut(id) else { return false };
+        let Some(l) = self.get_mut(id) else {
+            return false;
+        };
         let mut have: HashSet<PathBuf> = l.tracks.iter().cloned().collect();
         let before = l.tracks.len();
-        l.tracks.extend(paths.into_iter().filter(|p| have.insert(p.clone())));
+        l.tracks
+            .extend(paths.into_iter().filter(|p| have.insert(p.clone())));
         l.tracks.len() != before
     }
 
     /// Adds library tracks under `dir` (component-wise) in library order; true if any were added.
     pub fn add_under(&mut self, id: u64, dir: &Path, tracks: &[Track]) -> bool {
-        self.add_many(id, tracks.iter().filter(|t| t.path.starts_with(dir)).map(|t| t.path.clone()))
+        self.add_many(
+            id,
+            tracks
+                .iter()
+                .filter(|t| t.path.starts_with(dir))
+                .map(|t| t.path.clone()),
+        )
     }
 
     /// The three edits below return true only when something changed.
@@ -159,7 +182,10 @@ mod tests {
 
     #[test]
     fn create_id_overflow_is_err() {
-        let mut ps = Playlists { next_id: u64::MAX, lists: vec![] };
+        let mut ps = Playlists {
+            next_id: u64::MAX,
+            lists: vec![],
+        };
         assert_eq!(ps.create("A"), Err("Too many playlists".to_string()));
         assert!(ps.lists.is_empty());
     }
@@ -199,7 +225,11 @@ mod tests {
     #[test]
     fn names_are_cleaned_and_unique() {
         let mut p = Playlists::default();
-        assert_eq!(p.create("a\nb\u{202E}c").map(|id| p.get(id).unwrap().name.clone()), Ok("abc".to_string()));
+        assert_eq!(
+            p.create("a\nb\u{202E}c")
+                .map(|id| p.get(id).unwrap().name.clone()),
+            Ok("abc".to_string())
+        );
         let long = "x".repeat(500);
         let id = p.create(&long).unwrap();
         assert_eq!(p.get(id).unwrap().name.chars().count(), 100);
@@ -211,7 +241,21 @@ mod tests {
 
     #[test]
     fn noop_edits_return_false_and_delete_takes_first_only() {
-        let mut p = Playlists { next_id: 5, lists: vec![Playlist { id: 1, name: "a".into(), tracks: vec!["x".into(), "y".into()] }, Playlist { id: 1, name: "b".into(), tracks: vec![] }] };
+        let mut p = Playlists {
+            next_id: 5,
+            lists: vec![
+                Playlist {
+                    id: 1,
+                    name: "a".into(),
+                    tracks: vec!["x".into(), "y".into()],
+                },
+                Playlist {
+                    id: 1,
+                    name: "b".into(),
+                    tracks: vec![],
+                },
+            ],
+        };
         assert!(!p.move_up(1, 0) && !p.move_down(1, 1) && !p.remove(1, 2) && !p.remove(9, 0));
         assert!(p.move_up(1, 1) && p.move_down(1, 0) && p.remove(1, 0));
         p.delete(1);
@@ -220,12 +264,18 @@ mod tests {
 
     #[test]
     fn add_under_matches_components() {
-        let t = |s: &str| Track { path: p(s), ..Default::default() };
+        let t = |s: &str| Track {
+            path: p(s),
+            ..Default::default()
+        };
         let tracks = [t("/m/a/1.mp3"), t("/m/ab/2.mp3"), t("/m/a/s/3.mp3")];
         let mut ps = Playlists::default();
         let id = ps.create("A").unwrap();
         assert!(ps.add_under(id, Path::new("/m/a"), &tracks));
-        assert_eq!(ps.get(id).unwrap().tracks, vec![p("/m/a/1.mp3"), p("/m/a/s/3.mp3")]);
+        assert_eq!(
+            ps.get(id).unwrap().tracks,
+            vec![p("/m/a/1.mp3"), p("/m/a/s/3.mp3")]
+        );
         assert!(!ps.add_under(id, Path::new("/m/a"), &tracks));
         assert!(!ps.add_under(99, Path::new("/m/a"), &tracks));
         assert!(ps.add_many(id, [p("/m/a/1.mp3"), p("/z"), p("/z"), p("/y")]));
