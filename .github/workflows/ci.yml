@@ -55,9 +55,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      # Not the cargo-deny-action container: its old cargo cannot resolve the pinned gpui-kit git rev.
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --no-self-update
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
-          command: check
+          tool: cargo-deny@0.22.2
+      - name: cargo deny
+        run: cargo deny --locked check
 
   windows:
     name: Windows (clippy, test)
