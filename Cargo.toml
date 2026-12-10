@@ -2,7 +2,15 @@
 name = "musicfast"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.95"
+description = "Small, offline desktop music player for Linux and Windows. No network code."
+license = "MIT"
+repository = "https://github.com/codewithbalaji/musicfast"
+readme = "README.md"
+keywords = ["music-player", "audio", "desktop", "offline", "gpui"]
+categories = ["multimedia::audio"]
+# Not for crates.io: gpui-kit is a git dependency.
+publish = false
 
 [dependencies]
 # gpui-kit main pins official gpui =0.3.0 (crates.io 0.13.0 still uses the gpui-pre snapshot).
@@ -25,3 +33,8 @@ cpal = { version = "=0.18.2", features = ["pulseaudio"] }
 [features]
 # Debug-only in-process UI driver (clicks/screenshots).
 driver = ["gpui-kit/driver"]
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
