@@ -1,101 +1,491 @@
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use std::collections::HashMap;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::*;
 use gpui_kit::*;
-use gpui_kit_assets::IconName;
 
-pub struct App {
-    left_collapsed: bool,
+use crate::audio::Audio;
+use crate::library::{self, Library, Track};
+use crate::playlists::Playlists;
+use crate::queue::Queue;
+use crate::store::{self, Repeat, State, View};
+
+pub struct PlayerApp {
+    pub audio: Option<Audio>,
+    pub library: Library,
+    pub playlists: Playlists,
+    pub state: State,
+    dir: Option<PathBuf>,
+    lib_w: bool,
+    #[allow(dead_code)] // step 7
+    pl_w: bool,
+    st_w: bool,
+    _lock: Option<File>,
+    /// Set only after a playlists save with `bak_first` succeeds (used by the playlist UI, step 7).
+    #[allow(dead_code)]
+    bak_done: bool,
+    last_state_save: Instant,
+    queue: Option<Queue>,
+    playing_list: Vec<PathBuf>,
+    playing_view: View,
+    pub displayed: Vec<PathBuf>,
+    index: HashMap<PathBuf, usize>,
+    pub art: Option<Arc<Image>>,
+    pub seek: Entity<SliderState>,
+    pub volume: Entity<SliderState>,
+    seeking: bool,
+    pub scanning: bool,
+    rescan_pending: bool,
+    pub pos: Duration,
+    /// Startup warnings; pushed on the first tick because the window's root isn't ready in `new`.
+    notes: Vec<String>,
+    _subs: Vec<Subscription>,
 }
 
-impl App {
-    pub fn new() -> Self {
-        Self { left_collapsed: false }
+/// Without the lock this instance must not rename or write anything.
+fn read_only<T: Default + serde::de::DeserializeOwned>(path: &Path) -> T {
+    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+impl PlayerApp {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut notes: Vec<String> = Vec::new();
+        let dir = store::data_dir();
+        let lock = dir.as_deref().and_then(store::acquire_lock);
+        let (library, playlists, mut state, lib_w, pl_w, st_w);
+        match (&dir, &lock) {
+            (Some(d), Some(_)) => {
+                let (l, w1, n1) = store::load::<Library>(&d.join("library.json"));
+                let (p, w2, n2) = store::load::<Playlists>(&d.join("playlists.json"));
+                let (s, w3, n3) = store::load::<State>(&d.join("state.json"));
+                notes.extend([n1, n2, n3].into_iter().flatten());
+                (library, playlists, state, lib_w, pl_w, st_w) = (l, p, s, w1, w2, w3);
+            }
+            (Some(d), None) => {
+                notes.push("Already running (or the data folder is locked); changes won't be saved".into());
+                (library, playlists, state) = (read_only(&d.join("library.json")), read_only(&d.join("playlists.json")), read_only(&d.join("state.json")));
+                (lib_w, pl_w, st_w) = (false, false, false);
+            }
+            (None, _) => {
+                notes.push("No data folder; changes won't be saved".into());
+                (library, playlists, state) = Default::default();
+                (lib_w, pl_w, st_w) = (false, false, false);
+            }
+        }
+        // A hand-edited state file must not give a huge volume or a dangling view.
+        state.volume = if state.volume.is_finite() { state.volume.clamp(0.0, 1.0) } else { 0.8 };
+        if let View::Playlist(id) = state.view {
+            if playlists.get(id).is_none() {
+                state.view = View::Library;
+            }
+        }
+        let audio = match Audio::new() {
+            Ok(a) => Some(a),
+            Err(e) => {
+                log::error!("audio: {e}");
+                notes.push("No audio output".into());
+                None
+            }
+        };
+        if let Some(a) = &audio {
+            a.set_volume(state.volume);
+        }
+
+        let seek = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.001));
+        let volume = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.01).default_value(state.volume));
+        let subs = vec![
+            cx.subscribe_in(&seek, window, |this, _, ev: &SliderEvent, _, cx| {
+                this.seeking = matches!(ev, SliderEvent::Change(_));
+                if let SliderEvent::Release(v) = ev {
+                    this.seek_to_fraction(v.start());
+                }
+                cx.notify();
+            }),
+            cx.subscribe_in(&volume, window, |this, _, ev: &SliderEvent, _, cx| {
+                let (SliderEvent::Change(v) | SliderEvent::Release(v)) = ev;
+                this.state.volume = v.start().clamp(0.0, 1.0);
+                if let Some(a) = &this.audio {
+                    a.set_volume(this.state.volume);
+                }
+                if matches!(ev, SliderEvent::Release(_)) {
+                    this.save_state();
+                }
+                cx.notify();
+            }),
+        ];
+
+        cx.spawn_in(window, async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(200)).await;
+            if this.update_in(cx, |this, window, cx| this.tick(window, cx)).is_err() {
+                break;
+            }
+        })
+        .detach();
+
+        let mut app = Self {
+            audio,
+            library,
+            playlists,
+            state,
+            dir,
+            lib_w,
+            pl_w,
+            st_w,
+            _lock: lock,
+            bak_done: false,
+            last_state_save: Instant::now(),
+            queue: None,
+            playing_list: Vec::new(),
+            playing_view: View::Library,
+            displayed: Vec::new(),
+            index: HashMap::new(),
+            art: None,
+            seek,
+            volume,
+            seeking: false,
+            scanning: false,
+            rescan_pending: false,
+            pos: Duration::ZERO,
+            notes,
+            _subs: subs,
+        };
+        app.reindex();
+        app
+    }
+
+    // ---- data ----
+
+    fn reindex(&mut self) {
+        self.index = self.library.tracks.iter().enumerate().map(|(i, t)| (t.path.clone(), i)).collect();
+        self.rebuild_displayed();
+    }
+
+    fn rebuild_displayed(&mut self) {
+        self.displayed = match self.state.view {
+            View::Playlist(id) if self.playlists.get(id).is_some() => self.playlists.get(id).map(|p| p.tracks.clone()).unwrap_or_default(),
+            _ => self.library.tracks.iter().map(|t| t.path.clone()).collect(),
+        };
+    }
+
+    pub fn track(&self, path: &Path) -> Option<&Track> {
+        self.index.get(path).map(|&i| &self.library.tracks[i])
+    }
+
+    pub fn current_path(&self) -> Option<&PathBuf> {
+        self.state.current.as_ref()
+    }
+
+    /// True when the displayed list is the one being played.
+    pub fn is_playing_view(&self) -> bool {
+        self.playing_view == self.state.view
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.audio.as_ref().is_some_and(|a| a.loaded.is_some() && !a.is_paused() && !a.is_ended())
+    }
+
+    fn total_ms(&self) -> u64 {
+        self.state.current.as_deref().and_then(|p| self.track(p)).map_or(0, |t| t.duration_ms)
+    }
+
+    pub fn total(&self) -> Duration {
+        Duration::from_millis(self.total_ms())
+    }
+
+    fn save_state(&mut self) {
+        if let Some(a) = &self.audio {
+            if a.loaded.is_some() && !a.is_ended() {
+                self.state.position_ms = a.position().as_millis() as u64;
+            }
+        }
+        self.last_state_save = Instant::now();
+        if let Some(d) = &self.dir {
+            if let Err(e) = store::save(&d.join("state.json"), &self.state, self.st_w, false) {
+                log::warn!("state save failed: {e}");
+            }
+        }
+    }
+
+    fn save_library(&self) {
+        if let Some(d) = &self.dir {
+            if let Err(e) = store::save(&d.join("library.json"), &self.library, self.lib_w, false) {
+                log::warn!("library save failed: {e}");
+            }
+        }
+    }
+
+    // ---- playback ----
+
+    pub fn play_row(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.playing_list = self.displayed.clone();
+        self.playing_view = self.state.view;
+        self.queue = Some(Queue::new(self.playing_list.len(), i, self.state.shuffle, self.state.repeat));
+        self.load_current(true, window, cx);
+    }
+
+    /// Loads the queue's current track; a broken file is skipped, giving up after one full lap.
+    fn load_current(&mut self, play: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.art = None;
+        for _ in 0..self.playing_list.len() {
+            let Some(path) = self.queue.as_ref().and_then(|q| q.current()).and_then(|i| self.playing_list.get(i)).cloned() else {
+                return;
+            };
+            let Some(audio) = self.audio.as_mut() else { return };
+            match audio.load(&path, play) {
+                Ok(()) => {
+                    log::info!("playing {}", path.display());
+                    self.state.current = Some(path.clone());
+                    self.state.position_ms = 0;
+                    self.pos = Duration::ZERO;
+                    self.save_state();
+                    self.load_art(path, cx);
+                    cx.notify();
+                    return;
+                }
+                Err(e) => {
+                    log::warn!("cannot play {}: {e}", path.display());
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    window.push_notification(format!("Can't play {name}"), cx);
+                    if self.queue.as_mut().and_then(|q| q.next_manual()).is_none() {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    fn load_art(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let p = path.clone();
+        let task = cx.background_spawn(async move { library::read_art(&p) });
+        cx.spawn(async move |this, cx| {
+            let art = task.await;
+            this.update(cx, |this, cx| {
+                // A newer load may have replaced this track while we were reading.
+                let still = this.audio.as_ref().and_then(|a| a.loaded.as_deref()) == Some(path.as_path());
+                if still {
+                    this.art = art.map(|(f, b)| Arc::new(Image::from_bytes(f, b)));
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn toggle_play(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(a) = self.audio.as_mut() else { return };
+        if a.loaded.is_none() {
+            if !self.displayed.is_empty() {
+                self.play_row(0, window, cx);
+            }
+            return;
+        }
+        if a.is_ended() {
+            // Restart: seek reloads the track paused, then play.
+            if let Err(e) = a.seek(Duration::ZERO) {
+                log::warn!("restart failed: {e}");
+            }
+            a.play();
+        } else if a.is_paused() {
+            a.play();
+        } else {
+            a.pause();
+        }
+        self.save_state();
+        cx.notify();
+    }
+
+    pub fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.queue.as_mut().and_then(|q| q.next_manual()).is_some() {
+            self.load_current(true, window, cx);
+        }
+    }
+
+    pub fn prev(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(a) = self.audio.as_mut() else { return };
+        if !a.is_ended() && a.position() > Duration::from_secs(3) {
+            if let Err(e) = a.seek(Duration::ZERO) {
+                log::warn!("seek failed: {e}");
+            }
+        } else if self.queue.as_mut().and_then(|q| q.prev()).is_some() {
+            self.load_current(true, window, cx);
+        }
+    }
+
+    pub fn toggle_shuffle(&mut self, cx: &mut Context<Self>) {
+        self.state.shuffle = !self.state.shuffle;
+        if let Some(q) = self.queue.as_mut() {
+            q.set_shuffle(self.state.shuffle);
+        }
+        self.save_state();
+        cx.notify();
+    }
+
+    pub fn cycle_repeat(&mut self, cx: &mut Context<Self>) {
+        self.state.repeat = match self.state.repeat {
+            Repeat::Off => Repeat::All,
+            Repeat::All => Repeat::One,
+            Repeat::One => Repeat::Off,
+        };
+        if let Some(q) = self.queue.as_mut() {
+            q.set_repeat(self.state.repeat);
+        }
+        self.save_state();
+        cx.notify();
+    }
+
+    fn seek_to_fraction(&mut self, f: f32) {
+        let ms = self.total_ms();
+        if ms == 0 {
+            return;
+        }
+        let to = Duration::from_millis((f.clamp(0.0, 1.0) as f64 * ms as f64) as u64);
+        if let Some(a) = self.audio.as_mut() {
+            if let Err(e) = a.seek(to) {
+                log::warn!("seek failed: {e}");
+            }
+        }
+        self.save_state();
+    }
+
+    fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for n in std::mem::take(&mut self.notes) {
+            window.push_notification(n, cx);
+        }
+        if self.audio.as_mut().is_some_and(|a| a.poll_ended()) {
+            // None (Repeat Off at the end): stay ended and paused.
+            if self.queue.as_mut().and_then(|q| q.next_auto()).is_some() {
+                self.load_current(true, window, cx);
+            }
+        }
+        if let Some(a) = &self.audio {
+            self.pos = if a.is_ended() { self.total() } else { a.position() };
+            if !self.seeking {
+                let ms = self.total_ms();
+                let f = if ms == 0 { 0.0 } else { (self.pos.as_millis() as f32 / ms as f32).clamp(0.0, 1.0) };
+                self.seek.update(cx, |s, cx| s.set_value(f, window, cx));
+            }
+        }
+        if self.is_playing() && self.last_state_save.elapsed() > Duration::from_secs(20) {
+            self.save_state();
+        }
+        cx.notify();
+    }
+
+    // ---- views ----
+
+    pub fn show_library(&mut self, cx: &mut Context<Self>) {
+        self.state.view = View::Library;
+        self.rebuild_displayed();
+        self.save_state();
+        cx.notify();
+    }
+
+    pub fn set_left_collapsed(&mut self, v: bool, cx: &mut Context<Self>) {
+        self.state.left_collapsed = v;
+        self.save_state();
+        cx.notify();
+    }
+
+    // ---- folders ----
+
+    pub fn add_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
+        cx.spawn_in(window, async move |this, cx| {
+            match rx.await {
+                Ok(Ok(Some(paths))) => {
+                    for p in paths {
+                        this.update_in(cx, |t, w, cx| t.add_path(&p, w, cx)).ok();
+                    }
+                }
+                Ok(Ok(None)) => {}
+                // No native picker (expected on WSLg): ask for a path instead.
+                _ => {
+                    this.update_in(cx, |t, w, cx| t.path_dialog(w, cx)).ok();
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn path_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("/path/to/music"));
+        let app = cx.entity();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let (input, app) = (input.clone(), app.clone());
+            dialog.title("Add folder").child(Input::new(&input)).on_ok(move |_, window, cx| {
+                let path = PathBuf::from(input.read(cx).value().to_string());
+                app.update(cx, |t, cx| t.add_path(&path, window, cx));
+                true
+            })
+        });
+    }
+
+    fn add_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let dir = match std::fs::canonicalize(path) {
+            Ok(d) if d.is_dir() => d,
+            _ => return window.push_notification("Not a folder", cx),
+        };
+        if dir.to_str().is_none() {
+            return window.push_notification("Folder path isn't valid UTF-8", cx);
+        }
+        if self.library.folders.contains(&dir) {
+            return window.push_notification("Folder already added", cx);
+        }
+        self.library.folders.push(dir);
+        self.save_library();
+        self.rescan(cx);
+    }
+
+    fn rescan(&mut self, cx: &mut Context<Self>) {
+        if self.scanning {
+            self.rescan_pending = true;
+            return;
+        }
+        self.scanning = true;
+        cx.notify();
+        let folders = self.library.folders.clone();
+        let task = cx.background_spawn(async move { library::scan(&folders) });
+        cx.spawn(async move |this, cx| {
+            let tracks = task.await;
+            this.update(cx, |t, cx| {
+                t.library.tracks = tracks;
+                t.reindex();
+                t.save_library();
+                t.scanning = false;
+                if std::mem::take(&mut t.rescan_pending) {
+                    t.rescan(cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 }
 
-impl Render for App {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let left = (!self.left_collapsed).then(|| {
-            div()
-                .w(px(270.))
-                .v_flex()
-                .gap_3()
-                .p_4()
-                .items_center()
-                .bg(rgb(0x262626))
-                .child(
-                    div().w_full().h_flex().justify_end().child(
-                        Button::new("collapse").ghost().icon(Icon::new(IconName::ChevronsLeft)).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.left_collapsed = true;
-                                cx.notify();
-                            }),
-                        ),
-                    ),
-                )
-                .child(
-                    div()
-                        .size(px(170.))
-                        .bg(rgb(0x3a3a3a))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(Icon::new(IconName::Music).size_8()),
-                )
-                .child(div().text_2xl().font_weight(FontWeight::BOLD).child("No track"))
-                .child(
-                    div()
-                        .h_flex()
-                        .gap_3()
-                        .child(Button::new("prev").ghost().icon(Icon::new(IconName::SkipBack)))
-                        .child(Button::new("play").primary().icon(Icon::new(IconName::Play)))
-                        .child(Button::new("next").ghost().icon(Icon::new(IconName::SkipForward))),
-                )
-                .child(
-                    div()
-                        .h_flex()
-                        .gap_3()
-                        .child(Button::new("shuffle").ghost().icon(Icon::new(IconName::Shuffle)))
-                        .child(Button::new("repeat").ghost().icon(Icon::new(IconName::Repeat))),
-                )
-        });
-        let expand = self.left_collapsed.then(|| {
-            Button::new("expand").ghost().icon(Icon::new(IconName::ChevronsRight)).on_click(cx.listener(
-                |this, _, _, cx| {
-                    this.left_collapsed = false;
-                    cx.notify();
-                },
-            ))
-        });
-
+impl Render for PlayerApp {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _ = window;
         div()
             .size_full()
             .v_flex()
             .bg(rgb(0x1e1e1e))
             .text_color(rgb(0xf0f0f0))
-            .child(TitleBar::new().child(
-                Button::new("menu").ghost().label("Menu").dropdown_menu(|menu, _, _| {
-                    menu.item(PopupMenuItem::new("Add folder…").on_click(|_, _, _| log::info!("add folder")))
-                }),
-            ))
+            .child(TitleBar::new().child(crate::ui::menu::menu(cx)))
             .child(
                 div()
                     .flex_1()
+                    .min_h_0()
                     .h_flex()
-                    .children(left)
-                    .child(div().flex_1().v_flex().p_2().children(expand).child("Track list placeholder")),
+                    .children((!self.state.left_collapsed).then(|| crate::ui::left::left(self, cx)))
+                    .child(crate::ui::tracks::tracks(self, cx)),
             )
-            .child(
-                div()
-                    .h_flex()
-                    .gap_3()
-                    .px_4()
-                    .py_3()
-                    .bg(rgb(0x262626))
-                    .child("0:00")
-                    .child(div().flex_1().h(px(4.)).bg(rgb(0x444444)))
-                    .child("0:00"),
-            )
+            .child(crate::ui::left::bottom_bar(self))
     }
 }

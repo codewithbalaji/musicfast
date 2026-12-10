@@ -2,15 +2,10 @@
 extern crate gpui_kit as gpui; // gpui-kit macros expect `gpui::` paths
 
 // Modules are filled in by later steps; declared now so they can be built in parallel.
-#[allow(dead_code)]
 mod audio;
-#[allow(dead_code)]
 mod library;
-#[allow(dead_code)]
 mod playlists;
-#[allow(dead_code)]
 mod queue;
-#[allow(dead_code)]
 mod store;
 mod app;
 mod ui;
@@ -51,6 +46,6 @@ fn main() {
             window_decorations: Some(WindowDecorations::Client),
             ..TitleBar::window_options()
         };
-        gpui_kit::open_window(options, cx, |_window, cx| cx.new(|_| app::App::new())).detach_and_log_err(cx);
+        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| app::PlayerApp::new(window, cx))).detach_and_log_err(cx);
     });
 }

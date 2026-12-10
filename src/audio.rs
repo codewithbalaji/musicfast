@@ -113,6 +113,7 @@ impl Audio {
 }
 
 /// Mono 16-bit WAV; pitch steps up every 5 s so seeks are audible.
+#[allow(dead_code)] // test/example helper
 pub fn write_sine(path: &Path, secs: u32) -> std::io::Result<()> {
     let rate = 44_100u32;
     let n = rate * secs;

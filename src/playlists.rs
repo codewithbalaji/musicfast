@@ -17,6 +17,7 @@ pub struct Playlists {
     pub lists: Vec<Playlist>,
 }
 
+#[allow(dead_code)] // playlist UI lands in step 7
 impl Playlists {
     pub fn get(&self, id: u64) -> Option<&Playlist> {
         self.lists.iter().find(|l| l.id == id)
