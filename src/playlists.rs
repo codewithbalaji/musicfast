@@ -17,7 +17,6 @@ pub struct Playlists {
     pub lists: Vec<Playlist>,
 }
 
-#[allow(dead_code)] // playlist UI lands in step 7
 impl Playlists {
     pub fn get(&self, id: u64) -> Option<&Playlist> {
         self.lists.iter().find(|l| l.id == id)
@@ -28,15 +27,27 @@ impl Playlists {
     }
 
     fn clean(name: &str) -> Result<String, String> {
-        let n = name.trim();
+        // Drop control, bidi and zero-width characters (they can disguise a name); cap the length.
+        let n: String = name
+            .chars()
+            .filter(|c| !c.is_control() && !matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'))
+            .collect();
+        let n: String = n.trim().chars().take(100).collect();
         if n.is_empty() {
             return Err("Playlist name is empty".into());
         }
-        Ok(n.to_string())
+        Ok(n)
+    }
+
+    fn name_taken(&self, name: &str, except: Option<u64>) -> bool {
+        self.lists.iter().any(|l| Some(l.id) != except && l.name.to_lowercase() == name.to_lowercase())
     }
 
     pub fn create(&mut self, name: &str) -> Result<u64, String> {
         let name = Self::clean(name)?;
+        if self.name_taken(&name, None) {
+            return Err("A playlist with that name exists".into());
+        }
         // ids start at 1 and are never reused, even if next_id was loaded as 0.
         let max = self.lists.iter().map(|l| l.id).max().unwrap_or(0);
         let id = self.next_id.max(max.checked_add(1).ok_or("Too many playlists")?);
@@ -47,12 +58,17 @@ impl Playlists {
 
     pub fn rename(&mut self, id: u64, name: &str) -> Result<(), String> {
         let name = Self::clean(name)?;
+        if self.name_taken(&name, Some(id)) {
+            return Err("A playlist with that name exists".into());
+        }
         self.get_mut(id).ok_or("No such playlist")?.name = name;
         Ok(())
     }
 
     pub fn delete(&mut self, id: u64) {
-        self.lists.retain(|l| l.id != id);
+        if let Some(i) = self.lists.iter().position(|l| l.id == id) {
+            self.lists.remove(i);
+        }
     }
 
     /// False if the playlist is missing or already has the track.
@@ -66,27 +82,34 @@ impl Playlists {
         }
     }
 
-    pub fn remove(&mut self, id: u64, idx: usize) {
-        if let Some(l) = self.get_mut(id) {
-            if idx < l.tracks.len() {
+    /// The three edits below return true only when something changed.
+    pub fn remove(&mut self, id: u64, idx: usize) -> bool {
+        match self.get_mut(id) {
+            Some(l) if idx < l.tracks.len() => {
                 l.tracks.remove(idx);
+                true
             }
+            _ => false,
         }
     }
 
-    pub fn move_up(&mut self, id: u64, idx: usize) {
-        if let Some(l) = self.get_mut(id) {
-            if idx > 0 && idx < l.tracks.len() {
+    pub fn move_up(&mut self, id: u64, idx: usize) -> bool {
+        match self.get_mut(id) {
+            Some(l) if idx > 0 && idx < l.tracks.len() => {
                 l.tracks.swap(idx, idx - 1);
+                true
             }
+            _ => false,
         }
     }
 
-    pub fn move_down(&mut self, id: u64, idx: usize) {
-        if let Some(l) = self.get_mut(id) {
-            if idx + 1 < l.tracks.len() {
+    pub fn move_down(&mut self, id: u64, idx: usize) -> bool {
+        match self.get_mut(id) {
+            Some(l) if idx + 1 < l.tracks.len() => {
                 l.tracks.swap(idx, idx + 1);
+                true
             }
+            _ => false,
         }
     }
 }
@@ -154,5 +177,27 @@ mod tests {
         assert_eq!(ps.get(id).unwrap().tracks, vec![p("a"), p("c"), p("b")]);
         ps.move_down(id, 0);
         assert_eq!(ps.get(id).unwrap().tracks, vec![p("c"), p("a"), p("b")]);
+    }
+
+    #[test]
+    fn names_are_cleaned_and_unique() {
+        let mut p = Playlists::default();
+        assert_eq!(p.create("a\nb\u{202E}c").map(|id| p.get(id).unwrap().name.clone()), Ok("abc".to_string()));
+        let long = "x".repeat(500);
+        let id = p.create(&long).unwrap();
+        assert_eq!(p.get(id).unwrap().name.chars().count(), 100);
+        assert!(p.create("ABC").is_err());
+        assert!(p.rename(id, "Abc").is_err());
+        assert!(p.rename(id, "x").is_ok());
+        assert!(p.create("\u{200B} ").is_err());
+    }
+
+    #[test]
+    fn noop_edits_return_false_and_delete_takes_first_only() {
+        let mut p = Playlists { next_id: 5, lists: vec![Playlist { id: 1, name: "a".into(), tracks: vec!["x".into(), "y".into()] }, Playlist { id: 1, name: "b".into(), tracks: vec![] }] };
+        assert!(!p.move_up(1, 0) && !p.move_down(1, 1) && !p.remove(1, 2) && !p.remove(9, 0));
+        assert!(p.move_up(1, 1) && p.move_down(1, 0) && p.remove(1, 0));
+        p.delete(1);
+        assert_eq!(p.lists.len(), 1);
     }
 }

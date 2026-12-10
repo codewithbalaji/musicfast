@@ -41,7 +41,7 @@ fn rows(app: &mut PlayerApp, range: Range<usize>, _: &mut Window, cx: &mut Conte
             let t = app.track(path);
             let title = t.map(|t| t.title.clone()).unwrap_or_else(|| path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
             let dur = t.map_or("--:--".to_string(), |t| if t.duration_ms == 0 { "--:--".into() } else { mmss(std::time::Duration::from_millis(t.duration_ms)) });
-            let (entity, view, path) = (cx.entity(), app.state.view, path.clone());
+            let (entity, view, path, len) = (cx.entity(), app.state.view, path.clone(), app.displayed.len());
             let lists: Vec<(u64, String)> = app.playlists.lists.iter().map(|l| (l.id, l.name.clone())).collect();
             let on = app.is_playing_view() && app.current_path() == Some(&path);
             div()
@@ -76,11 +76,11 @@ fn rows(app: &mut PlayerApp, range: Range<usize>, _: &mut Window, cx: &mut Conte
                         })
                     }
                     View::Playlist(id) => {
-                        let item = |label: &'static str, op: PlaylistOp| {
+                        let item = |label: &'static str, op: PlaylistOp, off: bool| {
                             let e = entity.clone();
-                            PopupMenuItem::new(label).on_click(move |_, w, cx| e.update(cx, |t, cx| t.edit_playlist(id, i, op, w, cx)))
+                            PopupMenuItem::new(label).disabled(off).on_click(move |_, w, cx| e.update(cx, |t, cx| t.edit_playlist(id, i, op, w, cx)))
                         };
-                        menu.item(item("Move up", PlaylistOp::Up)).item(item("Move down", PlaylistOp::Down)).item(item("Remove from playlist", PlaylistOp::Remove))
+                        menu.item(item("Move up", PlaylistOp::Up, i == 0)).item(item("Move down", PlaylistOp::Down, i + 1 == len)).item(item("Remove from playlist", PlaylistOp::Remove, false))
                     }
                 })
                 .into_any_element()

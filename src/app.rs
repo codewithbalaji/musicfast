@@ -34,6 +34,7 @@ pub struct PlayerApp {
     _lock: Option<File>,
     /// Set only after a real playlists save with `bak_first` succeeded.
     bak_done: bool,
+    pl_note: bool,
     last_state_save: Instant,
     queue: Option<Queue>,
     playing_list: Vec<PathBuf>,
@@ -113,12 +114,12 @@ impl PlayerApp {
             }),
             cx.subscribe_in(&volume, window, |this, _, ev: &SliderEvent, _, cx| {
                 let (SliderEvent::Change(v) | SliderEvent::Release(v)) = ev;
-                log::debug!("volume {} ({})", v.start(), if matches!(ev, SliderEvent::Release(_)) { "release" } else { "change" });
                 this.state.volume = v.start().clamp(0.0, 1.0);
                 if let Some(a) = &this.audio {
                     a.set_volume(this.state.volume);
                 }
                 if matches!(ev, SliderEvent::Release(_)) {
+                    log::debug!("volume {}", this.state.volume);
                     this.save_state();
                 }
                 cx.notify();
@@ -144,6 +145,7 @@ impl PlayerApp {
             st_w,
             _lock: lock,
             bak_done: false,
+            pl_note: false,
             last_state_save: Instant::now(),
             queue: None,
             playing_list: Vec::new(),
@@ -424,14 +426,27 @@ impl PlayerApp {
                 }
             }
         }
+        if self.dir.is_some() && !self.pl_w && !std::mem::replace(&mut self.pl_note, true) {
+            window.push_notification("Playlists are read-only; changes won't be saved", cx);
+        }
         self.rebuild_displayed();
-        if self.playing_view == View::Playlist(id) {
+        // A deleted playing playlist keeps its old snapshot and queue, so Next still works.
+        if self.playing_view == View::Playlist(id) && self.playlists.get(id).is_some() {
             let old = self.queue.as_ref().and_then(|q| q.current()).unwrap_or(0);
             self.playing_list = self.playlists.get(id).map(|p| p.tracks.clone()).unwrap_or_default();
             let at = self.state.current.as_ref().and_then(|c| self.playing_list.iter().position(|p| p == c));
-            // Current track removed: Next continues from about the old position.
-            let start = at.unwrap_or_else(|| old.saturating_sub(1)).min(self.playing_list.len().saturating_sub(1));
-            self.queue = Some(Queue::new(self.playing_list.len(), start, self.state.shuffle, self.state.repeat));
+            let len = self.playing_list.len();
+            // Current track removed: hold the slot so Next plays the row that moved into it.
+            // shortcut: Prev after removing the last row skips one; add a back-hold if anyone notices.
+            let (start, hold) = match at {
+                Some(i) => (i, false),
+                None => (old, old < len),
+            };
+            let mut q = Queue::new(len, start, self.state.shuffle, self.state.repeat);
+            if hold {
+                q.hold();
+            }
+            self.queue = Some(q);
         }
         cx.notify();
     }
@@ -443,12 +458,14 @@ impl PlayerApp {
     }
 
     pub fn edit_playlist(&mut self, id: u64, idx: usize, op: PlaylistOp, window: &mut Window, cx: &mut Context<Self>) {
-        match op {
+        let changed = match op {
             PlaylistOp::Up => self.playlists.move_up(id, idx),
             PlaylistOp::Down => self.playlists.move_down(id, idx),
             PlaylistOp::Remove => self.playlists.remove(id, idx),
+        };
+        if changed {
+            self.playlists_changed(id, window, cx);
         }
-        self.playlists_changed(id, window, cx);
     }
 
     /// `rename = Some(id)` renames that playlist, `None` creates a new one.

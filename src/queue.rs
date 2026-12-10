@@ -9,6 +9,8 @@ pub struct Queue {
     shuffle: bool,
     repeat: Repeat,
     rng: u64,
+    /// One-shot: the next `next_*` returns the current index again (used after removing the current row).
+    held: bool,
 }
 
 impl Queue {
@@ -19,11 +21,15 @@ impl Queue {
     }
 
     pub fn with_seed(len: usize, start: usize, shuffle: bool, repeat: Repeat, seed: u64) -> Self {
-        let mut q = Queue { order: (0..len).collect(), pos: start.min(len.saturating_sub(1)), shuffle, repeat, rng: seed | 1 };
+        let mut q = Queue { order: (0..len).collect(), pos: start.min(len.saturating_sub(1)), shuffle, repeat, rng: seed | 1, held: false };
         if shuffle && len > 0 {
             q.reshuffle(Some(q.pos));
         }
         q
+    }
+
+    pub fn hold(&mut self) {
+        self.held = !self.order.is_empty();
     }
 
     pub fn current(&self) -> Option<usize> {
@@ -32,6 +38,9 @@ impl Queue {
 
     /// Track ended on its own.
     pub fn next_auto(&mut self) -> Option<usize> {
+        if std::mem::take(&mut self.held) {
+            return self.current();
+        }
         if self.repeat == Repeat::One {
             return self.current();
         }
@@ -40,6 +49,9 @@ impl Queue {
 
     /// Next button, or skipping a broken file. Repeat One behaves like All.
     pub fn next_manual(&mut self) -> Option<usize> {
+        if std::mem::take(&mut self.held) {
+            return self.current();
+        }
         if self.order.is_empty() {
             return None;
         }
@@ -61,6 +73,7 @@ impl Queue {
     }
 
     pub fn prev(&mut self) -> Option<usize> {
+        self.held = false;
         if self.order.is_empty() {
             return None;
         }
@@ -225,5 +238,22 @@ mod tests {
             q.set_shuffle(false);
             assert_eq!(q.current(), None);
         }
+    }
+
+    #[test]
+    fn hold_makes_next_return_current_once() {
+        let at1 = || {
+            let mut q = Queue::with_seed(3, 1, false, Repeat::Off, 1);
+            q.hold();
+            q
+        };
+        let mut a = at1();
+        assert_eq!((a.next_manual(), a.next_manual()), (Some(1), Some(2)));
+        let mut b = at1();
+        assert_eq!(b.prev(), Some(0));
+        assert_eq!(b.next_manual(), Some(1)); // hold was cleared by prev
+        let mut c = Queue::with_seed(3, 1, false, Repeat::One, 1);
+        c.hold();
+        assert_eq!((c.next_auto(), c.next_manual()), (Some(1), Some(2)));
     }
 }

@@ -41,7 +41,7 @@ pub fn left(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
         .items_center()
         .bg(rgb(0x262626))
         .child(
-            div().absolute().right_1().top_1_2().child(
+            div().absolute().right_1().top_0().bottom_0().flex().items_center().child(
                 Button::new("collapse").ghost().icon(Icon::new(IconName::ChevronsLeft)).on_click(cx.listener(|t, _, _, cx| t.set_left_collapsed(true, cx))),
             ),
         )
