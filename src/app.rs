@@ -47,6 +47,9 @@ pub struct PlayerApp {
     seeking: bool,
     pub scanning: bool,
     rescan_pending: bool,
+    /// (playlist id, folder) to add once the scan that includes the folder is done.
+    pending_adds: Vec<(u64, PathBuf)>,
+    drop_hover: bool,
     pub pos: Duration,
     /// Startup warnings; pushed on the first tick because the window's root isn't ready in `new`.
     notes: Vec<String>,
@@ -161,6 +164,8 @@ impl PlayerApp {
             seeking: false,
             scanning: false,
             rescan_pending: false,
+            pending_adds: Vec::new(),
+            drop_hover: false,
             pos: Duration::ZERO,
             notes,
             _subs: subs,
@@ -432,6 +437,10 @@ impl PlayerApp {
                 self.seek.update(cx, |s, cx| s.set_value(f, window, cx));
             }
         }
+        // Also clears the overlay after a drop that landed on a toast or dialog (no drop event there).
+        if self.drop_hover && !cx.has_active_drag() {
+            self.drop_hover = false;
+        }
         if self.is_playing() && self.last_state_save.elapsed() > Duration::from_secs(20) {
             self.save_state();
         }
@@ -605,27 +614,29 @@ impl PlayerApp {
         }
         self.library.folders.push(dir);
         self.save_library();
-        self.rescan(cx);
+        self.rescan(window, cx);
     }
 
-    pub fn rescan(&mut self, cx: &mut Context<Self>) {
+    pub fn rescan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.scanning {
             self.rescan_pending = true;
             return;
         }
         self.scanning = true;
         cx.notify();
-        let folders = self.library.folders.clone();
-        let task = cx.background_spawn(async move { library::scan(&folders) });
-        cx.spawn(async move |this, cx| {
+        let (folders, files) = (self.library.folders.clone(), self.library.extra_files.clone());
+        let task = cx.background_spawn(async move { library::scan(&folders, &files) });
+        cx.spawn_in(window, async move |this, cx| {
             let tracks = task.await;
-            this.update(cx, |t, cx| {
+            this.update_in(cx, |t, window, cx| {
                 t.library.tracks = tracks;
                 t.reindex();
                 t.save_library();
                 t.scanning = false;
                 if std::mem::take(&mut t.rescan_pending) {
-                    t.rescan(cx);
+                    t.rescan(window, cx);
+                } else {
+                    t.drain_pending(window, cx);
                 }
                 cx.notify();
             })
@@ -633,13 +644,126 @@ impl PlayerApp {
         })
         .detach();
     }
+
+    /// Adds the scanned tracks of each dropped folder to its playlist (a deleted playlist is a no-op).
+    fn drain_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut changed: Vec<u64> = Vec::new();
+        for (id, dir) in std::mem::take(&mut self.pending_adds) {
+            if self.playlists.add_under(id, &dir, &self.library.tracks) && !changed.contains(&id) {
+                changed.push(id);
+            }
+        }
+        for id in changed {
+            self.playlists_changed(id, window, cx);
+        }
+    }
+
+    // ---- drag and drop ----
+
+    /// Classifies in the background (slow network paths must not freeze the window), then applies.
+    pub fn handle_drop(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        let view = self.state.view;
+        cx.spawn_in(window, async move |this, cx| {
+            let d = cx.background_spawn(async move { library::classify(&paths) }).await;
+            this.update_in(cx, |t, w, cx| t.apply_drop(view, d, w, cx)).ok();
+        })
+        .detach();
+    }
+
+    fn apply_drop(&mut self, view: View, d: library::Dropped, window: &mut Window, cx: &mut Context<Self>) {
+        if d.skipped > 0 {
+            window.push_notification(format!("Ignored {} unsupported item(s)", d.skipped), cx);
+        }
+        let (save, mut rescan);
+        match view {
+            View::Library => {
+                let (mut dup, mut root) = (false, false);
+                let before = self.library.folders.len();
+                for dir in d.dirs {
+                    if self.library.folders.contains(&dir) {
+                        dup = true;
+                    } else {
+                        self.library.folders.push(dir);
+                    }
+                }
+                for f in &d.files {
+                    let Some(parent) = f.parent() else { continue };
+                    if parent.parent().is_none() {
+                        root = true;
+                    } else if !self.library.folders.iter().any(|x| parent.starts_with(x)) {
+                        self.library.folders.push(parent.to_path_buf());
+                    }
+                }
+                if dup {
+                    window.push_notification("Folder already added", cx);
+                }
+                if root {
+                    window.push_notification("Drop the folder itself, not a file at the top of a drive", cx);
+                }
+                save = self.library.folders.len() != before;
+                rescan = save;
+            }
+            View::Playlist(id) => {
+                rescan = false;
+                let before = self.library.folders.len();
+                for dir in d.dirs {
+                    if !self.library.folders.contains(&dir) {
+                        self.library.folders.push(dir.clone());
+                    }
+                    self.pending_adds.push((id, dir));
+                }
+                let mut added = false;
+                let extra_before = self.library.extra_files.len();
+                for f in d.files {
+                    added |= self.playlists.add(id, f.clone());
+                    rescan |= !self.index.contains_key(&f);
+                    if !self.library.folders.iter().any(|x| f.starts_with(x)) && !self.library.extra_files.contains(&f) {
+                        self.library.extra_files.push(f);
+                    }
+                }
+                if added {
+                    self.playlists_changed(id, window, cx);
+                }
+                save = self.library.folders.len() != before || self.library.extra_files.len() != extra_before;
+                rescan |= save;
+            }
+        }
+        if save {
+            self.save_library();
+        }
+        if rescan {
+            self.rescan(window, cx);
+        }
+        if !self.scanning {
+            self.drain_pending(window, cx);
+        }
+        cx.notify();
+    }
 }
 
 impl Render for PlayerApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _ = window;
+        let hint = match self.state.view {
+            View::Playlist(id) if self.playlists.get(id).is_some() => format!("Drop to add to {}", self.playlists.get(id).map(|p| p.name.as_str()).unwrap_or_default()),
+            _ => "Drop folder to add".to_string(),
+        };
         div()
             .size_full()
+            .relative()
+            .on_drag_move::<ExternalPaths>(cx.listener(|t, _, _, cx| {
+                if !std::mem::replace(&mut t.drop_hover, true) {
+                    cx.notify();
+                }
+            }))
+            .on_drop::<ExternalPaths>(cx.listener(|t, p: &ExternalPaths, w, cx| {
+                t.drop_hover = false;
+                t.handle_drop(p.paths().to_vec(), w, cx);
+            }))
+            .on_file_drop_exit(cx.listener(|t, _, _, cx| {
+                t.drop_hover = false;
+                cx.notify();
+            }))
             .v_flex()
             .bg(rgb(0x1e1e1e))
             .text_color(rgb(0xf0f0f0))
@@ -653,5 +777,20 @@ impl Render for PlayerApp {
                     .child(crate::ui::tracks::tracks(self, cx)),
             )
             .child(crate::ui::left::bottom_bar(self, cx))
+            // No id, listeners or occlude: no hitbox, so hit testing is unchanged.
+            .children(self.drop_hover.then(|| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(rgba(0x0000008c))
+                    .border_4()
+                    .border_dashed()
+                    .border_color(rgb(crate::ACCENT))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_xl()
+                    .child(hint)
+            }))
     }
 }

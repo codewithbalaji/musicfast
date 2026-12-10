@@ -1,4 +1,6 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use crate::library::Track;
 
 use serde::{Deserialize, Serialize};
 
@@ -80,6 +82,15 @@ impl Playlists {
             }
             _ => false,
         }
+    }
+
+    /// Adds library tracks under `dir` (component-wise) in library order; true if any were added.
+    pub fn add_under(&mut self, id: u64, dir: &Path, tracks: &[Track]) -> bool {
+        let mut changed = false;
+        for t in tracks.iter().filter(|t| t.path.starts_with(dir)) {
+            changed |= self.add(id, t.path.clone());
+        }
+        changed
     }
 
     /// The three edits below return true only when something changed.
@@ -199,5 +210,17 @@ mod tests {
         assert!(p.move_up(1, 1) && p.move_down(1, 0) && p.remove(1, 0));
         p.delete(1);
         assert_eq!(p.lists.len(), 1);
+    }
+
+    #[test]
+    fn add_under_matches_components() {
+        let t = |s: &str| Track { path: p(s), ..Default::default() };
+        let tracks = [t("/m/a/1.mp3"), t("/m/ab/2.mp3"), t("/m/a/s/3.mp3")];
+        let mut ps = Playlists::default();
+        let id = ps.create("A").unwrap();
+        assert!(ps.add_under(id, Path::new("/m/a"), &tracks));
+        assert_eq!(ps.get(id).unwrap().tracks, vec![p("/m/a/1.mp3"), p("/m/a/s/3.mp3")]);
+        assert!(!ps.add_under(id, Path::new("/m/a"), &tracks));
+        assert!(!ps.add_under(99, Path::new("/m/a"), &tracks));
     }
 }
