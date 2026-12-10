@@ -33,6 +33,9 @@ pub fn left(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
     let playing = app.is_playing();
     div()
         .w(px(270.))
+        // h_flex centres children; without h_full a window taller than the panel leaves dark strips above and below it.
+        .h_full()
+        .justify_center()
         .relative()
         .v_flex()
         .gap_3()
