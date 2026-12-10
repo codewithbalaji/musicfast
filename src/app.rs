@@ -108,6 +108,7 @@ impl PlayerApp {
             }),
             cx.subscribe_in(&volume, window, |this, _, ev: &SliderEvent, _, cx| {
                 let (SliderEvent::Change(v) | SliderEvent::Release(v)) = ev;
+                log::debug!("volume {} ({})", v.start(), if matches!(ev, SliderEvent::Release(_)) { "release" } else { "change" });
                 this.state.volume = v.start().clamp(0.0, 1.0);
                 if let Some(a) = &this.audio {
                     a.set_volume(this.state.volume);
@@ -173,7 +174,7 @@ impl PlayerApp {
     }
 
     pub fn track(&self, path: &Path) -> Option<&Track> {
-        self.index.get(path).map(|&i| &self.library.tracks[i])
+        self.index.get(path).and_then(|&i| self.library.tracks.get(i))
     }
 
     pub fn current_path(&self) -> Option<&PathBuf> {
@@ -225,15 +226,18 @@ impl PlayerApp {
         self.playing_list = self.displayed.clone();
         self.playing_view = self.state.view;
         self.queue = Some(Queue::new(self.playing_list.len(), i, self.state.shuffle, self.state.repeat));
-        self.load_current(true, window, cx);
+        self.load_current(true, false, window, cx);
     }
 
-    /// Loads the queue's current track; a broken file is skipped, giving up after one full lap.
-    fn load_current(&mut self, play: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// Loads the queue's current track; broken files are skipped (forward, or backward when `back`),
+    /// with at most 50 tries. One notification per call.
+    fn load_current(&mut self, play: bool, back: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.art = None;
-        for _ in 0..self.playing_list.len() {
+        let (mut fails, mut first) = (0usize, String::new());
+        let mut loaded = false;
+        for _ in 0..self.playing_list.len().min(50) {
             let Some(path) = self.queue.as_ref().and_then(|q| q.current()).and_then(|i| self.playing_list.get(i)).cloned() else {
-                return;
+                break;
             };
             let Some(audio) = self.audio.as_mut() else { return };
             match audio.load(&path, play) {
@@ -242,21 +246,36 @@ impl PlayerApp {
                     self.state.current = Some(path.clone());
                     self.state.position_ms = 0;
                     self.pos = Duration::ZERO;
-                    self.save_state();
                     self.load_art(path, cx);
-                    cx.notify();
-                    return;
+                    loaded = true;
+                    break;
                 }
                 Err(e) => {
                     log::warn!("cannot play {}: {e}", path.display());
-                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    window.push_notification(format!("Can't play {name}"), cx);
-                    if self.queue.as_mut().and_then(|q| q.next_manual()).is_none() {
-                        return;
+                    if fails == 0 {
+                        first = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    }
+                    fails += 1;
+                    let Some(q) = self.queue.as_mut() else { break };
+                    let before = q.current();
+                    let moved = if back { q.prev() } else { q.next_manual() };
+                    if moved.is_none() || moved == before {
+                        break;
                     }
                 }
             }
         }
+        if !loaded {
+            self.state.current = None;
+            self.state.position_ms = 0;
+        }
+        if fails == 1 {
+            window.push_notification(format!("Can't play {first}"), cx);
+        } else if fails > 1 {
+            window.push_notification(format!("Skipped {fails} unplayable files"), cx);
+        }
+        self.save_state();
+        cx.notify();
     }
 
     fn load_art(&mut self, path: PathBuf, cx: &mut Context<Self>) {
@@ -302,7 +321,7 @@ impl PlayerApp {
 
     pub fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.queue.as_mut().and_then(|q| q.next_manual()).is_some() {
-            self.load_current(true, window, cx);
+            self.load_current(true, false, window, cx);
         }
     }
 
@@ -313,7 +332,7 @@ impl PlayerApp {
                 log::warn!("seek failed: {e}");
             }
         } else if self.queue.as_mut().and_then(|q| q.prev()).is_some() {
-            self.load_current(true, window, cx);
+            self.load_current(true, true, window, cx);
         }
     }
 
@@ -360,7 +379,7 @@ impl PlayerApp {
         if self.audio.as_mut().is_some_and(|a| a.poll_ended()) {
             // None (Repeat Off at the end): stay ended and paused.
             if self.queue.as_mut().and_then(|q| q.next_auto()).is_some() {
-                self.load_current(true, window, cx);
+                self.load_current(true, false, window, cx);
             }
         }
         if let Some(a) = &self.audio {
@@ -419,7 +438,7 @@ impl PlayerApp {
         window.open_dialog(cx, move |dialog, _, _| {
             let (input, app) = (input.clone(), app.clone());
             dialog.title("Add folder").child(Input::new(&input)).on_ok(move |_, window, cx| {
-                let path = PathBuf::from(input.read(cx).value().to_string());
+                let path = PathBuf::from(input.read(cx).value().trim());
                 app.update(cx, |t, cx| t.add_path(&path, window, cx));
                 true
             })
@@ -427,6 +446,9 @@ impl PlayerApp {
     }
 
     fn add_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if !path.is_absolute() {
+            return window.push_notification("Use a full path", cx);
+        }
         let dir = match std::fs::canonicalize(path) {
             Ok(d) if d.is_dir() => d,
             _ => return window.push_notification("Not a folder", cx),
@@ -442,7 +464,7 @@ impl PlayerApp {
         self.rescan(cx);
     }
 
-    fn rescan(&mut self, cx: &mut Context<Self>) {
+    pub fn rescan(&mut self, cx: &mut Context<Self>) {
         if self.scanning {
             self.rescan_pending = true;
             return;

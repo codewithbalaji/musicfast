@@ -34,14 +34,17 @@ pub fn left(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
     let playing = app.is_playing();
     div()
         .w(px(270.))
+        .relative()
         .v_flex()
         .gap_3()
         .p_4()
         .items_center()
         .bg(rgb(0x262626))
-        .child(div().w_full().h_flex().justify_end().child(
-            Button::new("collapse").ghost().icon(Icon::new(IconName::ChevronsLeft)).on_click(cx.listener(|t, _, _, cx| t.set_left_collapsed(true, cx))),
-        ))
+        .child(
+            div().absolute().right_1().top_1_2().child(
+                Button::new("collapse").ghost().icon(Icon::new(IconName::ChevronsLeft)).on_click(cx.listener(|t, _, _, cx| t.set_left_collapsed(true, cx))),
+            ),
+        )
         .child(art)
         .child(div().max_w_full().truncate().text_2xl().font_weight(FontWeight::BOLD).child(title))
         .child(div().max_w_full().truncate().text_color(rgb(0x9a9a9a)).child(artist))
@@ -53,11 +56,13 @@ pub fn left(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
                 .child(Button::new("prev").ghost().icon(Icon::new(IconName::SkipBack)).on_click(cx.listener(|t, _, w, cx| t.prev(w, cx))))
                 .child(
                     Button::new("play")
-                        .primary()
+                        .ghost()
+                        .border_2()
+                        .border_color(rgb(0xffffff))
                         .w(px(48.))
                         .h(px(48.))
                         .rounded_full()
-                        .icon(Icon::new(if playing { IconName::Pause } else { IconName::Play }))
+                        .icon(Icon::new(if playing { IconName::Pause } else { IconName::Play }).text_color(rgb(0xffffff)))
                         .on_click(cx.listener(|t, _, w, cx| t.toggle_play(w, cx))),
                 )
                 .child(Button::new("next").ghost().icon(Icon::new(IconName::SkipForward)).on_click(cx.listener(|t, _, w, cx| t.next(w, cx)))),

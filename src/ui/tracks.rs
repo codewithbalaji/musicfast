@@ -29,7 +29,7 @@ pub fn tracks(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement 
         .min_w_0()
         .h_full()
         .v_flex()
-        .child(div().h_flex().px_2().h(px(32.)).items_center().children(expand).child(div().text_color(rgb(0x9a9a9a)).child(if app.scanning { "Scanning…" } else { "" })))
+        .children((app.scanning || app.state.left_collapsed).then(|| div().h_flex().px_2().h(px(32.)).items_center().children(expand).child(div().text_color(rgb(0x9a9a9a)).child(if app.scanning { "Scanning…" } else { "" }))))
         .child(body)
 }
 
