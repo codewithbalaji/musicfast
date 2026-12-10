@@ -22,6 +22,7 @@ wildcards = "deny"
 deny = [
     { name = "reqwest" }, { name = "hyper" }, { name = "rustls" }, { name = "native-tls" }, { name = "openssl-sys" },
     { name = "ureq" }, { name = "curl" }, { name = "isahc" }, { name = "quinn" }, { name = "h2" },
+    { name = "attohttpc" }, { name = "minreq" }, { name = "tungstenite" }, { name = "hyper-util" }, { name = "surf" },
 ]
 
 [sources]
