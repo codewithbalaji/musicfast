@@ -112,6 +112,10 @@ impl PlayerApp {
                 }
                 cx.notify();
             }),
+            cx.on_app_quit(|this, _| {
+                this.save_state();
+                async {}
+            }),
             cx.subscribe_in(&volume, window, |this, _, ev: &SliderEvent, _, cx| {
                 let (SliderEvent::Change(v) | SliderEvent::Release(v)) = ev;
                 this.state.volume = v.start().clamp(0.0, 1.0);
@@ -163,7 +167,40 @@ impl PlayerApp {
             _subs: subs,
         };
         app.reindex();
+        app.restore(cx);
         app
+    }
+
+    /// Reloads the last track paused at the saved position. Never autoplays; a missing file clears `current`.
+    fn restore(&mut self, cx: &mut Context<Self>) {
+        let Some(cur) = self.state.current.clone() else { return };
+        let pos_ms = std::mem::take(&mut self.state.position_ms);
+        let in_displayed = self.displayed.contains(&cur);
+        let list: Vec<PathBuf> = if in_displayed { self.displayed.clone() } else { self.library.tracks.iter().map(|t| t.path.clone()).collect() };
+        let loaded = list.iter().position(|p| *p == cur).is_some_and(|i| {
+            let ok = self.audio.as_mut().is_some_and(|a| a.load(&cur, false).is_ok());
+            if ok {
+                self.playing_view = if in_displayed { self.state.view } else { View::Library };
+                self.queue = Some(Queue::new(list.len(), i, self.state.shuffle, self.state.repeat));
+                self.playing_list = list.clone();
+            }
+            ok
+        });
+        if !loaded {
+            self.state.current = None;
+            return;
+        }
+        // Only seek inside the track; an unknown duration or a stale huge value restarts at 0.
+        let total = self.total_ms();
+        if pos_ms > 0 && pos_ms < total {
+            if let Some(a) = self.audio.as_mut() {
+                if a.seek(Duration::from_millis(pos_ms)).is_ok() {
+                    self.pos = Duration::from_millis(pos_ms);
+                    self.state.position_ms = pos_ms;
+                }
+            }
+        }
+        self.load_art(cur, cx);
     }
 
     // ---- data ----
