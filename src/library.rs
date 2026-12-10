@@ -99,6 +99,9 @@ pub fn scan(folders: &[PathBuf]) -> Vec<Track> {
 
 /// Front cover (else first picture) as (format, bytes); None if missing, >8 MiB or not JPEG/PNG.
 pub fn read_art(path: &Path) -> Option<(gpui::ImageFormat, Vec<u8>)> {
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
     let f = catch_unwind(|| lofty::read_from_path(path)).ok()?.ok()?;
     let tag = f.primary_tag().or_else(|| f.first_tag())?;
     let pic = tag.pictures().iter().find(|p| p.pic_type() == PictureType::CoverFront).or_else(|| tag.pictures().first())?;
@@ -161,6 +164,19 @@ mod tests {
         let t = scan(&[d]);
         assert_eq!(t.len(), 1);
         assert_eq!(t[0].title, "ok");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_skips_symlink_and_fifo() {
+        let d = fixture("special");
+        write_sine(&d.join("real.wav"), 1).unwrap();
+        std::os::unix::fs::symlink(d.join("real.wav"), d.join("link.wav")).unwrap();
+        let ok = std::process::Command::new("mkfifo").arg(d.join("x.wav")).status().unwrap().success();
+        assert!(ok);
+        let t = scan(&[d]);
+        assert_eq!(t.len(), 1);
+        assert_eq!(t[0].title, "real");
     }
 
     #[test]

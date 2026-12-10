@@ -51,12 +51,17 @@ impl Default for State {
 }
 
 pub fn data_dir() -> Option<PathBuf> {
-    let dir = match std::env::var_os("MP_DATA_DIR") {
-        Some(d) => PathBuf::from(d),
-        None => dirs::data_dir()?.join("rust-music-player"),
-    };
+    let dir = resolve_dir(std::env::var_os("MP_DATA_DIR"), dirs::data_dir())?;
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
+}
+
+/// The override counts only if non-empty and absolute; otherwise use the platform dir.
+fn resolve_dir(env: Option<std::ffi::OsString>, platform: Option<PathBuf>) -> Option<PathBuf> {
+    match env.map(PathBuf::from) {
+        Some(d) if d.is_absolute() => Some(d),
+        _ => Some(platform?.join("rust-music-player")),
+    }
 }
 
 /// Keep the returned handle for the whole session; `None` means another instance holds it.
@@ -107,7 +112,9 @@ pub fn save<T: Serialize>(path: &Path, value: &T, writable: bool, bak_first: boo
     f.sync_all()?;
     drop(f);
     if bak_first && path.exists() {
-        std::fs::copy(path, sibling(".bak"))?;
+        if let Err(e) = std::fs::copy(path, sibling(".bak")) {
+            log::warn!("could not back up {}: {e}", path.display());
+        }
     }
     std::fs::rename(&tmp, path)
 }
@@ -122,6 +129,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn data_dir_override_must_be_absolute() {
+        let plat = Some(PathBuf::from("/plat"));
+        let r = |e: Option<&str>| resolve_dir(e.map(Into::into), plat.clone());
+        assert_eq!(r(Some("/custom")), Some("/custom".into()));
+        assert_eq!(r(Some("")), Some("/plat/rust-music-player".into()));
+        assert_eq!(r(Some("rel/dir")), Some("/plat/rust-music-player".into()));
+        assert_eq!(r(None), Some("/plat/rust-music-player".into()));
+        assert_eq!(resolve_dir(None, None), None);
     }
 
     #[test]
