@@ -38,3 +38,7 @@ driver = ["gpui-kit/driver"]
 strip = true
 lto = "thin"
 codegen-units = 1
+
+# Windows exe icon (build.rs). Already in the lockfile through gpui.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"

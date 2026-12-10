@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=MusicFast
+GenericName=Music Player
+Comment=Play your local music files
+Exec=/ABSOLUTE/PATH/TO/musicfast
+Icon=io.github.codewithbalaji.MusicFast
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;player;audio;mp3;flac;playlist;
+StartupWMClass=io.github.codewithbalaji.MusicFast

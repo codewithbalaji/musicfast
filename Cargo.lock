@@ -4929,6 +4929,7 @@ dependencies = [
  "anyhow",
  "cpal",
  "dirs 7.0.0",
+ "embed-resource",
  "env_logger",
  "gpui-kit",
  "gpui-kit-assets",
