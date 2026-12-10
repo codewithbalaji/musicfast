@@ -239,12 +239,16 @@ mod tests {
 
     #[test]
     fn data_dir_override_must_be_absolute() {
-        let plat = Some(PathBuf::from("/plat"));
-        let r = |e: Option<&str>| resolve_dir(e.map(Into::into), plat.clone());
-        assert_eq!(r(Some("/custom")), Some("/custom".into()));
-        assert_eq!(r(Some("")), Some("/plat/musicfast".into()));
-        assert_eq!(r(Some("rel/dir")), Some("/plat/musicfast".into()));
-        assert_eq!(r(None), Some("/plat/musicfast".into()));
+        // Absolute on both OSes (a bare "/custom" has no drive letter on Windows).
+        let base = std::env::temp_dir();
+        let (plat, custom) = (base.join("plat"), base.join("custom"));
+        let want = plat.join(APP_DIR);
+        let r =
+            |e: Option<&Path>| resolve_dir(e.map(|p| p.as_os_str().to_owned()), Some(plat.clone()));
+        assert_eq!(r(Some(&custom)), Some(custom.clone()));
+        assert_eq!(r(Some(Path::new(""))), Some(want.clone()));
+        assert_eq!(r(Some(Path::new("rel/dir"))), Some(want.clone()));
+        assert_eq!(r(None), Some(want));
         assert_eq!(resolve_dir(None, None), None);
     }
 
