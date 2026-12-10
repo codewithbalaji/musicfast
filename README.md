@@ -12,6 +12,7 @@ Local desktop music player (gpui-kit + rodio). Linux and Windows. No cloud, no n
 - **Stop:** close the window with ✕ (the process ends and the last state is saved). Ctrl+C or `kill` skips the final save; the position is then at most 20 s old.
 - **Last session:** volume, shuffle, repeat, panel, view and the last track + position are restored on start (paused, never autoplay).
 - **Second instance:** shows "Already running" and is read-only (nothing is written).
+- **Drag and drop:** drop folders or audio files on the window. Library view adds the folder (or a file's folder); a playlist view also adds the tracks to that playlist. Dragging from Windows Explorer into a WSLg window probably doesn't work (not verified).
 - **Logs:** `RUST_LOG=info` prints the audio host and each played / skipped file to the terminal on Linux (any build) and on Windows (debug build only; the release build has no console).
 - **Real-file check:** `cargo run --example audio_check -- <files>` plays, seeks (playing and paused) and checks the track end.
 
