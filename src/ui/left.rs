@@ -95,7 +95,7 @@ pub fn left(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
         )
 }
 
-pub fn bottom_bar(app: &PlayerApp) -> impl IntoElement {
+pub fn bottom_bar(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
     let total = app.total();
     let known = !total.is_zero();
     div()
@@ -105,6 +105,14 @@ pub fn bottom_bar(app: &PlayerApp) -> impl IntoElement {
         .px_4()
         .py_3()
         .bg(rgb(0x262626))
+        .children(app.state.left_collapsed.then(|| {
+            let play = if app.is_playing() { IconName::Pause } else { IconName::Play };
+            div()
+                .h_flex()
+                .child(Button::new("mini-prev").ghost().icon(Icon::new(IconName::SkipBack)).on_click(cx.listener(|t, _, w, cx| t.prev(w, cx))))
+                .child(Button::new("mini-play").ghost().icon(Icon::new(play)).on_click(cx.listener(|t, _, w, cx| t.toggle_play(w, cx))))
+                .child(Button::new("mini-next").ghost().icon(Icon::new(IconName::SkipForward)).on_click(cx.listener(|t, _, w, cx| t.next(w, cx))))
+        }))
         .child(if known { mmss(app.pos) } else { "--:--".into() })
         .child(div().flex_1().child(Slider::new(&app.seek).disabled(!known)))
         .child(if known { mmss(total) } else { "--:--".into() })

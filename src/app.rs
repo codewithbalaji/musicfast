@@ -652,6 +652,6 @@ impl Render for PlayerApp {
                     .children((!self.state.left_collapsed).then(|| crate::ui::left::left(self, cx)))
                     .child(crate::ui::tracks::tracks(self, cx)),
             )
-            .child(crate::ui::left::bottom_bar(self))
+            .child(crate::ui::left::bottom_bar(self, cx))
     }
 }

@@ -16,7 +16,7 @@ Local desktop music player (gpui-kit + rodio). Linux and Windows. No cloud, no n
 - **Real-file check:** `cargo run --example audio_check -- <files>` plays, seeks (playing and paused) and checks the track end.
 
 Debug UI driver (debug build only): `printf 'click label:Menu\nwait 500\nquit\n' | GPUI_KIT_DRIVER=stdin cargo run --features driver`
-Icon-only buttons have no label; click them by id: `collapse`, `expand`, `prev`, `play`, `next`, `shuffle`, `repeat`. Menu items: `click "label:Add folder…"`. Rows: click by coordinates.
+Icon-only buttons have no label; click them by id: `collapse`, `expand`, `prev`, `play`, `next`, `shuffle`, `repeat`; with the panel collapsed the bottom bar has `mini-prev`, `mini-play`, `mini-next`. Menu items: `click "label:Add folder…"`. Rows: click by coordinates.
 
 ## WSL without the -dev packages (dev only)
 If `pkg-config --exists alsa xkbcommon-x11` fails and you can't `sudo`, use a gitignored `.cargo/config.toml`
