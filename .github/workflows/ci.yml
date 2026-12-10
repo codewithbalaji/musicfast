@@ -22,13 +22,16 @@ env:
 jobs:
   linux:
     name: Linux (fmt, clippy, test)
-    runs-on: ubuntu-latest
+    # Same image as the release build, so a 22.04-only failure shows up before the tag.
+    runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # gpui links xcb, xkbcommon, fontconfig/freetype; cpal links ALSA; wayland and vulkan are dlopen'd.
+      # NEEDED (objdump) are libasound, libxcb, libxkbcommon(-x11), libgcc_s, libm, libc. gpui draws with wgpu and
+      # loads fonts in pure Rust, so fontconfig and freetype are not linked. Under WSLg (LD_DEBUG=libs) the app also
+      # dlopen'd libwayland-client, libvulkan and libEGL.
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libasound2-dev
       - name: Rust toolchain

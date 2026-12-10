@@ -34,7 +34,9 @@ jobs:
           VERSION="$(cargo metadata --no-deps --locked --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
           [ "v$VERSION" = "$TAG" ] || { echo "tag $TAG does not match Cargo.toml version $VERSION" >&2; exit 1; }
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-      # gpui links xcb, xkbcommon, fontconfig/freetype; cpal links ALSA; wayland and vulkan are dlopen'd.
+      # NEEDED (objdump) are libasound, libxcb, libxkbcommon(-x11), libgcc_s, libm, libc. gpui draws with wgpu and
+      # loads fonts in pure Rust, so fontconfig and freetype are not linked. Under WSLg (LD_DEBUG=libs) the app also
+      # dlopen'd libwayland-client, libvulkan and libEGL.
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libasound2-dev
       - name: Build
@@ -66,16 +68,16 @@ jobs:
           install -D -m 0644 LICENSE "$R/usr/share/doc/musicfast/copyright"
           install -D -m 0644 THIRD-PARTY-NOTICES.md "$R/usr/share/doc/musicfast/THIRD-PARTY-NOTICES.md"
           mkdir -p "$R/DEBIAN"
-          # dlopen'd at run time (not in NEEDED): wayland-client, wayland-cursor, vulkan. Keep them in Depends.
+          # Depends = NEEDED + the libs the app dlopen'd under WSLg (libwayland-client, libvulkan, libEGL) + libc6 (checked with LD_DEBUG=libs).
           cat > "$R/DEBIAN/control" <<CONTROL
           Package: musicfast
           Version: $VERSION
           Section: sound
           Priority: optional
           Architecture: amd64
-          Maintainer: Balaji D <https://github.com/codewithbalaji/musicfast>
-          Depends: libc6, libasound2t64 | libasound2, libfontconfig1, libfreetype6, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libvulkan1
-          Recommends: mesa-vulkan-drivers
+          Maintainer: Balaji D <114200498+codewithbalaji@users.noreply.github.com>
+          Depends: libc6, libgcc-s1, libasound2t64 | libasound2, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libvulkan1, libegl1
+          Recommends: mesa-vulkan-drivers, libwayland-egl1
           Homepage: https://github.com/codewithbalaji/musicfast
           Description: Small offline music player for local files
            Plays MP3, FLAC, Ogg Vorbis, WAV and M4A files with playlists and cover art.
