@@ -15,6 +15,10 @@ use gpui_kit::*;
 const ACCENT: u32 = 0xF2DC2E;
 
 fn main() {
+    if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V")) {
+        println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+        return;
+    }
     env_logger::init();
 
     gpui_kit::application().with_assets(gpui_kit_assets::AllAssets).run(|cx| {
@@ -40,6 +44,8 @@ fn main() {
         .detach();
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(660.), px(545.)), cx))),
+            titlebar: Some(TitlebarOptions { title: Some("MusicFast".into()), ..TitleBar::title_bar_options() }),
+            app_id: Some("io.github.codewithbalaji.MusicFast".into()),
             #[cfg(target_os = "linux")]
             window_decorations: Some(WindowDecorations::Client),
             ..TitleBar::window_options()
