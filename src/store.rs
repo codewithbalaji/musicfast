@@ -50,17 +50,65 @@ impl Default for State {
     }
 }
 
+const APP_DIR: &str = "musicfast";
+// shortcut: migration from the pre-0.1.0 name; remove after a few releases.
+const OLD_APP_DIR: &str = "rust-music-player";
+
 pub fn data_dir() -> Option<PathBuf> {
-    let dir = resolve_dir(std::env::var_os("MP_DATA_DIR"), dirs::data_dir())?;
+    let env = std::env::var_os("MP_DATA_DIR").map(PathBuf::from).filter(|d| d.is_absolute());
+    let plat = dirs::data_dir();
+    let dir = match (&env, &plat) {
+        // An absolute MP_DATA_DIR never migrates.
+        (None, Some(p)) => migrate_dir(&p.join(OLD_APP_DIR), &p.join(APP_DIR)),
+        _ => resolve_dir(env.map(Into::into), plat)?,
+    };
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
+}
+
+/// One-time move of the pre-rename data folder. Returns the folder to use this session.
+/// `old` is only ever returned while it still exists and `new` doesn't.
+fn migrate_dir(old: &Path, new: &Path) -> PathBuf {
+    if std::fs::symlink_metadata(new).is_ok() {
+        if old.is_dir() {
+            log::info!("both {} and {} exist; using the latter, old one left in place", old.display(), new.display());
+        }
+        return new.to_path_buf();
+    }
+    if !old.is_dir() {
+        return new.to_path_buf();
+    }
+    let Some(lock) = acquire_lock(old) else {
+        log::warn!("old data folder {} is busy; not moving it this session", old.display());
+        return fallback(old, new);
+    };
+    // Windows cannot rename a folder with an open handle inside.
+    drop(lock);
+    // Race: an old build could start between the drop and the rename (Linux: its saves then fail;
+    // Windows: the rename fails and we fall back). If `new` appears meanwhile, the rename fails or
+    // replaces only an empty folder. No data loss either way.
+    match std::fs::rename(old, new) {
+        Ok(()) => {
+            log::info!("moved data folder {} -> {}", old.display(), new.display());
+            new.to_path_buf()
+        }
+        Err(e) => {
+            log::warn!("could not move data folder {}: {e}", old.display());
+            fallback(old, new)
+        }
+    }
+}
+
+/// `new`, unless `old` is still a folder and `new` doesn't exist. Never resurrects a vanished `old`.
+fn fallback(old: &Path, new: &Path) -> PathBuf {
+    if std::fs::symlink_metadata(new).is_ok() || !old.is_dir() { new } else { old }.to_path_buf()
 }
 
 /// The override counts only if non-empty and absolute; otherwise use the platform dir.
 fn resolve_dir(env: Option<std::ffi::OsString>, platform: Option<PathBuf>) -> Option<PathBuf> {
     match env.map(PathBuf::from) {
         Some(d) if d.is_absolute() => Some(d),
-        _ => Some(platform?.join("rust-music-player")),
+        _ => Some(platform?.join(APP_DIR)),
     }
 }
 
@@ -135,10 +183,95 @@ mod tests {
         let plat = Some(PathBuf::from("/plat"));
         let r = |e: Option<&str>| resolve_dir(e.map(Into::into), plat.clone());
         assert_eq!(r(Some("/custom")), Some("/custom".into()));
-        assert_eq!(r(Some("")), Some("/plat/rust-music-player".into()));
-        assert_eq!(r(Some("rel/dir")), Some("/plat/rust-music-player".into()));
-        assert_eq!(r(None), Some("/plat/rust-music-player".into()));
+        assert_eq!(r(Some("")), Some("/plat/musicfast".into()));
+        assert_eq!(r(Some("rel/dir")), Some("/plat/musicfast".into()));
+        assert_eq!(r(None), Some("/plat/musicfast".into()));
         assert_eq!(resolve_dir(None, None), None);
+    }
+
+    fn pair(name: &str) -> (PathBuf, PathBuf) {
+        let d = tmp(name);
+        (d.join("old"), d.join("new"))
+    }
+
+    #[test]
+    fn migrate_moves_old_when_new_missing() {
+        let (old, new) = pair("mig-move");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("playlists.json"), b"P").unwrap();
+        assert_eq!(migrate_dir(&old, &new), new);
+        assert_eq!(std::fs::read(new.join("playlists.json")).unwrap(), b"P");
+        assert!(!old.exists());
+    }
+
+    #[test]
+    fn migrate_keeps_both_when_new_exists() {
+        let (old, new) = pair("mig-both");
+        for (d, c) in [(&old, b"O"), (&new, b"N")] {
+            std::fs::create_dir(d).unwrap();
+            std::fs::write(d.join("f"), c).unwrap();
+        }
+        assert_eq!(migrate_dir(&old, &new), new);
+        assert_eq!(std::fs::read(old.join("f")).unwrap(), b"O");
+        assert_eq!(std::fs::read(new.join("f")).unwrap(), b"N");
+    }
+
+    #[test]
+    fn migrate_noop_when_no_old() {
+        let (old, new) = pair("mig-none");
+        assert_eq!(migrate_dir(&old, &new), new);
+        assert!(!new.exists() && !old.exists());
+    }
+
+    #[test]
+    fn migrate_skips_when_old_locked() {
+        let (old, new) = pair("mig-locked");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("f"), b"O").unwrap();
+        let _held = acquire_lock(&old).unwrap();
+        assert_eq!(migrate_dir(&old, &new), old);
+        assert_eq!(std::fs::read(old.join("f")).unwrap(), b"O");
+        assert!(!new.exists());
+    }
+
+    #[test]
+    fn migrate_ignores_old_file() {
+        let (old, new) = pair("mig-file");
+        std::fs::write(&old, b"x").unwrap();
+        assert_eq!(migrate_dir(&old, &new), new);
+        assert_eq!(std::fs::read(&old).unwrap(), b"x");
+    }
+
+    #[test]
+    fn fallback_never_returns_missing_old() {
+        let (old, new) = pair("mig-fallback");
+        assert_eq!(fallback(&old, &new), new);
+        assert!(!old.exists());
+        std::fs::create_dir(&old).unwrap();
+        assert_eq!(fallback(&old, &new), old);
+        std::fs::create_dir(&new).unwrap();
+        assert_eq!(fallback(&old, &new), new);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn migrate_unlockable_old_writes_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        let (old, new) = pair("mig-ro");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("f"), b"O").unwrap();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o555)).unwrap();
+        if std::fs::write(old.join("probe"), b"").is_ok() {
+            println!("skipped: running as root");
+            std::fs::remove_file(old.join("probe")).unwrap();
+            return;
+        }
+        let r = migrate_dir(&old, &new);
+        let lock_made = old.join("lock").exists();
+        std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(r, old);
+        assert!(!lock_made && !new.exists());
+        assert_eq!(std::fs::read(old.join("f")).unwrap(), b"O");
     }
 
     #[test]
