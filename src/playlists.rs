@@ -37,8 +37,9 @@ impl Playlists {
     pub fn create(&mut self, name: &str) -> Result<u64, String> {
         let name = Self::clean(name)?;
         // ids start at 1 and are never reused, even if next_id was loaded as 0.
-        let id = self.next_id.max(self.lists.iter().map(|l| l.id).max().unwrap_or(0) + 1);
-        self.next_id = id + 1;
+        let max = self.lists.iter().map(|l| l.id).max().unwrap_or(0);
+        let id = self.next_id.max(max.checked_add(1).ok_or("Too many playlists")?);
+        self.next_id = id.checked_add(1).ok_or("Too many playlists")?;
         self.lists.push(Playlist { id, name, tracks: vec![] });
         Ok(id)
     }
@@ -113,6 +114,13 @@ mod tests {
         assert!(ps.get(a).is_none());
         assert_ne!(ps.create("C").unwrap(), a); // ids not reused
         ps.delete(99);
+    }
+
+    #[test]
+    fn create_id_overflow_is_err() {
+        let mut ps = Playlists { next_id: u64::MAX, lists: vec![] };
+        assert_eq!(ps.create("A"), Err("Too many playlists".to_string()));
+        assert!(ps.lists.is_empty());
     }
 
     #[test]

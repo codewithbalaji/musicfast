@@ -145,6 +145,8 @@ mod tests {
         assert_eq!(q.next_manual(), Some(1));
         q.next_manual();
         assert_eq!(q.next_manual(), Some(0)); // wraps like All
+        let mut last = Queue::with_seed(3, 2, false, Repeat::One, 1);
+        assert_eq!(last.next_auto(), Some(2));
     }
 
     #[test]
@@ -178,6 +180,15 @@ mod tests {
         let mut o = q.order.clone();
         o.sort();
         assert_eq!(o, (0..5).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn shuffle_off_repeat_reaches_none() {
+        let mut q = Queue::with_seed(4, 0, true, Repeat::Off, 5);
+        for _ in 0..3 {
+            assert!(q.next_auto().is_some());
+        }
+        assert_eq!(q.next_auto(), None);
     }
 
     #[test]
