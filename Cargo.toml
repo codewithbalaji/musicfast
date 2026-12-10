@@ -14,8 +14,8 @@ publish = false
 
 [dependencies]
 # gpui-kit main pins official gpui =0.3.0 (crates.io 0.13.0 still uses the gpui-pre snapshot).
-gpui-kit = { git = "https://github.com/longbridge/gpui-kit", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f" }
-gpui-kit-assets = { git = "https://github.com/longbridge/gpui-kit", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f" }
+gpui-kit = { git = "https://github.com/longbridge/gpui-kit", version = "0.13", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f" }
+gpui-kit-assets = { git = "https://github.com/longbridge/gpui-kit", version = "0.13", rev = "38686fcff7d9c1224bfe327c2cf4c4c9d9bd337f" }
 rodio = { version = "=0.23.0", default-features = false, features = ["playback", "wav", "mp3", "flac", "vorbis", "mp4"] }
 lofty = "=0.26.0"
 serde = { version = "1", features = ["derive"] }
