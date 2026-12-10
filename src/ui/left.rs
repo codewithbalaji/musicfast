@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::slider::Slider;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use gpui_kit_assets::IconName;
@@ -16,7 +15,7 @@ pub fn mmss(d: Duration) -> String {
 }
 
 fn mode_icon(name: IconName, active: bool) -> Icon {
-    Icon::new(name).text_color(if active { rgb(ACCENT) } else { rgb(0x9a9a9a) })
+    Icon::new(name).text_color(if active { rgb(ACCENT) } else { rgb(0x6a6a6a) })
 }
 
 pub fn left(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
@@ -46,8 +45,8 @@ pub fn left(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
             ),
         )
         .child(art)
-        .child(div().max_w_full().truncate().text_2xl().font_weight(FontWeight::BOLD).child(title))
-        .child(div().max_w_full().truncate().text_color(rgb(0x9a9a9a)).child(artist))
+        .child(div().max_w_full().truncate().text_2xl().font_weight(FontWeight::BOLD).text_color(rgb(0xffffff)).child(title))
+        .child(div().max_w_full().truncate().text_color(rgb(0xffffff)).child(artist))
         .child(
             div()
                 .h_flex()
@@ -90,7 +89,7 @@ pub fn left(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
                 .gap_2()
                 .items_center()
                 .child(Icon::new(IconName::Volume1))
-                .child(div().w(px(130.)).child(Slider::new(&app.volume)))
+                .child(div().w(px(130.)).child(crate::ui::bar::bar(&app.volume, false, cx)))
                 .child(Icon::new(IconName::Volume2)),
         )
 }
@@ -114,6 +113,6 @@ pub fn bottom_bar(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElem
                 .child(Button::new("mini-next").ghost().icon(Icon::new(IconName::SkipForward)).on_click(cx.listener(|t, _, w, cx| t.next(w, cx))))
         }))
         .child(if known { mmss(app.pos) } else { "--:--".into() })
-        .child(div().flex_1().child(Slider::new(&app.seek).disabled(!known)))
+        .child(div().flex_1().child(crate::ui::bar::bar(&app.seek, !known, cx)))
         .child(if known { mmss(total) } else { "--:--".into() })
 }

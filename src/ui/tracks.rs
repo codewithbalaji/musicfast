@@ -48,6 +48,7 @@ fn rows(app: &mut PlayerApp, range: Range<usize>, _: &mut Window, cx: &mut Conte
                 .id(("row", i))
                 .w_full()
                 .h(px(56.))
+                .text_lg()
                 .px_4()
                 .h_flex()
                 .items_center()
