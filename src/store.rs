@@ -59,7 +59,10 @@ pub fn data_dir() -> Option<PathBuf> {
     let plat = dirs::data_dir();
     let dir = match (&env, &plat) {
         // An absolute MP_DATA_DIR never migrates.
-        (None, Some(p)) => migrate_dir(&p.join(OLD_APP_DIR), &p.join(APP_DIR)),
+        (None, Some(p)) => {
+            let new = p.join(APP_DIR);
+            existing_or_new(migrate_dir(&p.join(OLD_APP_DIR), &new), new)
+        }
         _ => resolve_dir(env.map(Into::into), plat)?,
     };
     std::fs::create_dir_all(&dir).ok()?;
@@ -97,6 +100,11 @@ fn migrate_dir(old: &Path, new: &Path) -> PathBuf {
             fallback(old, new)
         }
     }
+}
+
+/// A racing instance may have moved `old` after `migrate_dir` chose it: never let `create_dir_all` recreate it.
+fn existing_or_new(dir: PathBuf, new: PathBuf) -> PathBuf {
+    if dir != new && !dir.is_dir() { new } else { dir }
 }
 
 /// `new`, unless `old` is still a folder and `new` doesn't exist. Never resurrects a vanished `old`.
@@ -240,6 +248,15 @@ mod tests {
         std::fs::write(&old, b"x").unwrap();
         assert_eq!(migrate_dir(&old, &new), new);
         assert_eq!(std::fs::read(&old).unwrap(), b"x");
+    }
+
+    #[test]
+    fn existing_or_new_never_picks_vanished_old() {
+        let (old, new) = pair("mig-vanished");
+        assert_eq!(existing_or_new(old.clone(), new.clone()), new);
+        std::fs::create_dir(&old).unwrap();
+        assert_eq!(existing_or_new(old.clone(), new.clone()), old);
+        assert_eq!(existing_or_new(new.clone(), new.clone()), new);
     }
 
     #[test]
