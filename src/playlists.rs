@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::library::Track;
@@ -84,13 +85,18 @@ impl Playlists {
         }
     }
 
+    /// Adds paths in order, skipping ones already present (one HashSet: O(n) for big drops); true if any were added.
+    pub fn add_many(&mut self, id: u64, paths: impl IntoIterator<Item = PathBuf>) -> bool {
+        let Some(l) = self.get_mut(id) else { return false };
+        let mut have: HashSet<PathBuf> = l.tracks.iter().cloned().collect();
+        let before = l.tracks.len();
+        l.tracks.extend(paths.into_iter().filter(|p| have.insert(p.clone())));
+        l.tracks.len() != before
+    }
+
     /// Adds library tracks under `dir` (component-wise) in library order; true if any were added.
     pub fn add_under(&mut self, id: u64, dir: &Path, tracks: &[Track]) -> bool {
-        let mut changed = false;
-        for t in tracks.iter().filter(|t| t.path.starts_with(dir)) {
-            changed |= self.add(id, t.path.clone());
-        }
-        changed
+        self.add_many(id, tracks.iter().filter(|t| t.path.starts_with(dir)).map(|t| t.path.clone()))
     }
 
     /// The three edits below return true only when something changed.
@@ -222,5 +228,7 @@ mod tests {
         assert_eq!(ps.get(id).unwrap().tracks, vec![p("/m/a/1.mp3"), p("/m/a/s/3.mp3")]);
         assert!(!ps.add_under(id, Path::new("/m/a"), &tracks));
         assert!(!ps.add_under(99, Path::new("/m/a"), &tracks));
+        assert!(ps.add_many(id, [p("/m/a/1.mp3"), p("/z"), p("/z"), p("/y")]));
+        assert_eq!(ps.get(id).unwrap().tracks[2..], [p("/z"), p("/y")]);
     }
 }

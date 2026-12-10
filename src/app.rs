@@ -56,6 +56,8 @@ pub struct PlayerApp {
     _subs: Vec<Subscription>,
 }
 
+const ROOT_MSG: &str = "Can't add a drive or filesystem root; drop a folder or a file inside it";
+
 /// Without the lock this instance must not rename or write anything.
 fn read_only<T: Default + serde::de::DeserializeOwned>(path: &Path) -> T {
     std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
@@ -609,6 +611,9 @@ impl PlayerApp {
         if dir.to_str().is_none() {
             return window.push_notification("Folder path isn't valid UTF-8", cx);
         }
+        if library::is_root(&dir) {
+            return window.push_notification(ROOT_MSG, cx);
+        }
         if self.library.folders.contains(&dir) {
             return window.push_notification("Folder already added", cx);
         }
@@ -686,6 +691,7 @@ impl PlayerApp {
                         self.library.folders.push(dir);
                     }
                 }
+                let unindexed = d.files.iter().any(|f| !self.index.contains_key(f));
                 for f in &d.files {
                     let Some(parent) = f.parent() else { continue };
                     if parent.parent().is_none() {
@@ -697,13 +703,16 @@ impl PlayerApp {
                 if dup {
                     window.push_notification("Folder already added", cx);
                 }
-                if root {
-                    window.push_notification("Drop the folder itself, not a file at the top of a drive", cx);
+                if root || d.root {
+                    window.push_notification(ROOT_MSG, cx);
                 }
                 save = self.library.folders.len() != before;
-                rescan = save;
+                rescan = save || unindexed;
             }
             View::Playlist(id) => {
+                if d.root {
+                    window.push_notification(ROOT_MSG, cx);
+                }
                 rescan = false;
                 let before = self.library.folders.len();
                 for dir in d.dirs {
@@ -712,15 +721,15 @@ impl PlayerApp {
                     }
                     self.pending_adds.push((id, dir));
                 }
-                let mut added = false;
                 let extra_before = self.library.extra_files.len();
-                for f in d.files {
-                    added |= self.playlists.add(id, f.clone());
-                    rescan |= !self.index.contains_key(&f);
-                    if !self.library.folders.iter().any(|x| f.starts_with(x)) && !self.library.extra_files.contains(&f) {
-                        self.library.extra_files.push(f);
+                let mut known: std::collections::HashSet<PathBuf> = self.library.extra_files.iter().cloned().collect();
+                for f in &d.files {
+                    rescan |= !self.index.contains_key(f);
+                    if !self.library.folders.iter().any(|x| f.starts_with(x)) && known.insert(f.clone()) {
+                        self.library.extra_files.push(f.clone());
                     }
                 }
+                let added = self.playlists.add_many(id, d.files);
                 if added {
                     self.playlists_changed(id, window, cx);
                 }
@@ -757,8 +766,11 @@ impl Render for PlayerApp {
                 }
             }))
             .on_drop::<ExternalPaths>(cx.listener(|t, p: &ExternalPaths, w, cx| {
-                t.drop_hover = false;
-                t.handle_drop(p.paths().to_vec(), w, cx);
+                // No overlay means we never saw this drag enter: stale paths, ignore.
+                if std::mem::replace(&mut t.drop_hover, false) {
+                    t.handle_drop(p.paths().to_vec(), w, cx);
+                }
+                cx.notify();
             }))
             .on_file_drop_exit(cx.listener(|t, _, _, cx| {
                 t.drop_hover = false;

@@ -41,6 +41,13 @@ pub struct Dropped {
     pub dirs: Vec<PathBuf>,
     pub files: Vec<PathBuf>,
     pub skipped: usize,
+    /// A dropped folder was a filesystem/drive root (refused: a scan would walk the whole disk).
+    pub root: bool,
+}
+
+/// `/`, `C:\`, `\\?\C:\`, UNC share roots: `Path::parent` is None for all of them (std parses by platform).
+pub fn is_root(p: &Path) -> bool {
+    p.parent().is_none()
 }
 
 /// Sorts dropped paths into folders and audio files (checked on the canonical target); the rest is skipped.
@@ -54,6 +61,10 @@ pub fn classify(paths: &[PathBuf]) -> Dropped {
         };
         let md = std::fs::metadata(&c);
         let list = if md.as_ref().is_ok_and(|m| m.is_dir()) {
+            if is_root(&c) {
+                d.root = true;
+                continue;
+            }
             &mut d.dirs
         } else if md.is_ok_and(|m| m.is_file()) && is_audio(&c) {
             &mut d.files
@@ -129,7 +140,9 @@ pub fn scan(folders: &[PathBuf], files: &[PathBuf]) -> Vec<Track> {
         }
     }
     for p in files {
-        if !p.is_absolute() || !is_audio(p) || p.to_str().is_none() || !std::fs::metadata(p).is_ok_and(|m| m.is_file()) {
+        // A missing file (unplugged drive) is skipped silently.
+        let Ok(m) = std::fs::metadata(p) else { continue };
+        if !p.is_absolute() || !is_audio(p) || p.to_str().is_none() || !m.is_file() {
             log::warn!("scan: skipping extra file {}", p.display());
             continue;
         }
@@ -260,7 +273,27 @@ mod tests {
             skipped += 3;
         }
         let r = classify(&input);
-        assert_eq!(r, Dropped { dirs: vec![d.join("sub")], files: vec![d.join("a.wav"), d.join("b.MP3")], skipped });
+        assert_eq!(r, Dropped { dirs: vec![d.join("sub")], files: vec![d.join("a.wav"), d.join("b.MP3")], skipped, root: false });
+    }
+
+    #[test]
+    fn root_folder_is_refused() {
+        #[cfg(unix)]
+        let root = PathBuf::from("/");
+        #[cfg(windows)]
+        let root = PathBuf::from(std::env::var("SystemDrive").unwrap_or("C:".into()) + "\\");
+        let r = classify(std::slice::from_ref(&root));
+        assert_eq!((r.dirs.len(), r.skipped, r.root), (0, 0, true));
+        assert!(is_root(&root) && !is_root(&std::env::temp_dir().join("x")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_root_forms() {
+        for s in [r"C:\", r"\\?\C:\", r"\\srv\share\", r"\\?\UNC\srv\share\"] {
+            assert!(is_root(Path::new(s)), "{s}");
+        }
+        assert!(!is_root(Path::new(r"C:\Music")) && !is_root(Path::new(r"\\srv\share\Music")));
     }
 
     #[test]
