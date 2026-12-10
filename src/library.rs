@@ -284,6 +284,8 @@ mod tests {
     }
 
     #[test]
+    // The mutations of `input` and `skipped` are unix-only.
+    #[cfg_attr(not(unix), allow(unused_mut))]
     fn classify_sorts_and_skips() {
         let d = std::fs::canonicalize(fixture("classify")).unwrap();
         write_sine(&d.join("a.wav"), 1).unwrap();
