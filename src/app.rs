@@ -15,6 +15,13 @@ use crate::playlists::Playlists;
 use crate::queue::Queue;
 use crate::store::{self, Repeat, State, View};
 
+#[derive(Clone, Copy)]
+pub enum PlaylistOp {
+    Up,
+    Down,
+    Remove,
+}
+
 pub struct PlayerApp {
     pub audio: Option<Audio>,
     pub library: Library,
@@ -22,12 +29,10 @@ pub struct PlayerApp {
     pub state: State,
     dir: Option<PathBuf>,
     lib_w: bool,
-    #[allow(dead_code)] // step 7
     pl_w: bool,
     st_w: bool,
     _lock: Option<File>,
-    /// Set only after a playlists save with `bak_first` succeeds (used by the playlist UI, step 7).
-    #[allow(dead_code)]
+    /// Set only after a real playlists save with `bak_first` succeeded.
     bak_done: bool,
     last_state_save: Instant,
     queue: Option<Queue>,
@@ -398,11 +403,98 @@ impl PlayerApp {
 
     // ---- views ----
 
-    pub fn show_library(&mut self, cx: &mut Context<Self>) {
-        self.state.view = View::Library;
+    pub fn show_view(&mut self, view: View, cx: &mut Context<Self>) {
+        self.state.view = view;
         self.rebuild_displayed();
         self.save_state();
         cx.notify();
+    }
+
+    // ---- playlists ----
+
+    /// Saves playlists (first save of the session keeps a .bak), rebuilds the list, and keeps the queue in step.
+    fn playlists_changed(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(d) = &self.dir {
+            let bak_first = !self.bak_done;
+            match store::save(&d.join("playlists.json"), &self.playlists, self.pl_w, bak_first) {
+                Ok(()) => self.bak_done |= bak_first && self.pl_w,
+                Err(e) => {
+                    log::warn!("playlists save failed: {e}");
+                    window.push_notification("Couldn't save playlists", cx);
+                }
+            }
+        }
+        self.rebuild_displayed();
+        if self.playing_view == View::Playlist(id) {
+            let old = self.queue.as_ref().and_then(|q| q.current()).unwrap_or(0);
+            self.playing_list = self.playlists.get(id).map(|p| p.tracks.clone()).unwrap_or_default();
+            let at = self.state.current.as_ref().and_then(|c| self.playing_list.iter().position(|p| p == c));
+            // Current track removed: Next continues from about the old position.
+            let start = at.unwrap_or_else(|| old.saturating_sub(1)).min(self.playing_list.len().saturating_sub(1));
+            self.queue = Some(Queue::new(self.playing_list.len(), start, self.state.shuffle, self.state.repeat));
+        }
+        cx.notify();
+    }
+
+    pub fn add_to_playlist(&mut self, id: u64, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.playlists.add(id, path) {
+            self.playlists_changed(id, window, cx);
+        }
+    }
+
+    pub fn edit_playlist(&mut self, id: u64, idx: usize, op: PlaylistOp, window: &mut Window, cx: &mut Context<Self>) {
+        match op {
+            PlaylistOp::Up => self.playlists.move_up(id, idx),
+            PlaylistOp::Down => self.playlists.move_down(id, idx),
+            PlaylistOp::Remove => self.playlists.remove(id, idx),
+        }
+        self.playlists_changed(id, window, cx);
+    }
+
+    /// `rename = Some(id)` renames that playlist, `None` creates a new one.
+    pub fn name_dialog(&mut self, rename: Option<u64>, window: &mut Window, cx: &mut Context<Self>) {
+        let initial = rename.and_then(|id| self.playlists.get(id)).map(|p| p.name.clone()).unwrap_or_default();
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Playlist name").default_value(initial));
+        let app = cx.entity();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let (input, app) = (input.clone(), app.clone());
+            dialog.title(if rename.is_some() { "Rename playlist" } else { "New playlist" }).child(Input::new(&input)).on_ok(move |_, window, cx| {
+                let name = input.read(cx).value().to_string();
+                app.update(cx, |t, cx| {
+                    let r = match rename {
+                        Some(id) => t.playlists.rename(id, &name).map(|()| id),
+                        None => t.playlists.create(&name),
+                    };
+                    match r {
+                        Ok(id) => {
+                            t.playlists_changed(id, window, cx);
+                            t.show_view(View::Playlist(id), cx);
+                            true
+                        }
+                        Err(e) => {
+                            window.push_notification(e, cx);
+                            false
+                        }
+                    }
+                })
+            })
+        });
+    }
+
+    pub fn delete_dialog(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.playlists.get(id).map(|p| p.name.clone()) else { return };
+        let app = cx.entity();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let app = app.clone();
+            dialog.title(format!("Delete \"{name}\"?")).on_ok(move |_, window, cx| {
+                app.update(cx, |t, cx| {
+                    t.playlists.delete(id);
+                    t.playlists_changed(id, window, cx);
+                    t.show_view(View::Library, cx);
+                });
+                true
+            })
+        });
     }
 
     pub fn set_left_collapsed(&mut self, v: bool, cx: &mut Context<Self>) {
@@ -499,7 +591,7 @@ impl Render for PlayerApp {
             .v_flex()
             .bg(rgb(0x1e1e1e))
             .text_color(rgb(0xf0f0f0))
-            .child(TitleBar::new().child(crate::ui::menu::menu(cx)))
+            .child(TitleBar::new().child(crate::ui::menu::menu(self, cx)))
             .child(
                 div()
                     .flex_1()
