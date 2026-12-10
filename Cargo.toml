@@ -2,6 +2,7 @@
 name = "rust-music-player"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.89"
 
 [dependencies]
 # gpui-kit main pins official gpui =0.3.0 (crates.io 0.13.0 still uses the gpui-pre snapshot).
