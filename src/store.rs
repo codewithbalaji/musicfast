@@ -147,7 +147,7 @@ mod tests {
         let s = State { volume: 0.3, shuffle: true, repeat: Repeat::All, view: View::Playlist(2), current: Some("a.mp3".into()), position_ms: 9, ..State::default() };
         save(&d.join("s.json"), &s, true, false).unwrap();
         assert_eq!(load::<State>(&d.join("s.json")), (s, true, None));
-        let l = Library { folders: vec!["/m".into()], tracks: vec![Track { path: "/m/a.mp3".into(), title: "t".into(), track_no: Some(1), duration_ms: 5, ..Default::default() }] };
+        let l = Library { folders: vec!["/m".into()], tracks: vec![Track { path: "/m/a.mp3".into(), title: "t".into(), track_no: Some(1), duration_ms: 5, ..Default::default() }], ..Default::default() };
         save(&d.join("l.json"), &l, true, false).unwrap();
         assert_eq!(load::<Library>(&d.join("l.json")).0, l);
         let p = Playlists::default();

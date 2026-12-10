@@ -25,7 +25,7 @@ pub fn menu(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
             View::Library => None,
         };
         let (n, r, d, a, s) = (entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone());
-        menu.separator()
+        let menu = menu.separator()
             .item(PopupMenuItem::new("New playlist…").on_click(move |_, w, cx| n.update(cx, |t, cx| t.name_dialog(None, w, cx))))
             .item(PopupMenuItem::new("Rename playlist…").disabled(cur.is_none()).on_click(move |_, w, cx| {
                 if let Some(id) = cur {
@@ -39,6 +39,15 @@ pub fn menu(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
             }))
             .separator()
             .item(PopupMenuItem::new("Add folder…").on_click(move |_, w, cx| a.update(cx, |t, cx| t.add_folder(w, cx))))
-            .item(PopupMenuItem::new("Rescan library").on_click(move |_, _, cx| s.update(cx, |t, cx| t.rescan(cx))))
+            .item(PopupMenuItem::new("Rescan library").on_click(move |_, w, cx| s.update(cx, |t, cx| t.rescan(w, cx))));
+        #[cfg(all(debug_assertions, feature = "driver"))]
+        let menu = {
+            let e = entity.clone();
+            menu.item(PopupMenuItem::new("Debug: drop paths").on_click(move |_, w, cx| {
+                let paths = std::env::split_paths(&std::env::var_os("MP_DEBUG_DROP").unwrap_or_default()).collect();
+                e.update(cx, |t, cx| t.handle_drop(paths, w, cx))
+            }))
+        };
+        menu
     })
 }

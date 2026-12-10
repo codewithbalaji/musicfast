@@ -1,4 +1,7 @@
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use crate::library::Track;
 
 use serde::{Deserialize, Serialize};
 
@@ -80,6 +83,20 @@ impl Playlists {
             }
             _ => false,
         }
+    }
+
+    /// Adds paths in order, skipping ones already present (one HashSet: O(n) for big drops); true if any were added.
+    pub fn add_many(&mut self, id: u64, paths: impl IntoIterator<Item = PathBuf>) -> bool {
+        let Some(l) = self.get_mut(id) else { return false };
+        let mut have: HashSet<PathBuf> = l.tracks.iter().cloned().collect();
+        let before = l.tracks.len();
+        l.tracks.extend(paths.into_iter().filter(|p| have.insert(p.clone())));
+        l.tracks.len() != before
+    }
+
+    /// Adds library tracks under `dir` (component-wise) in library order; true if any were added.
+    pub fn add_under(&mut self, id: u64, dir: &Path, tracks: &[Track]) -> bool {
+        self.add_many(id, tracks.iter().filter(|t| t.path.starts_with(dir)).map(|t| t.path.clone()))
     }
 
     /// The three edits below return true only when something changed.
@@ -199,5 +216,19 @@ mod tests {
         assert!(p.move_up(1, 1) && p.move_down(1, 0) && p.remove(1, 0));
         p.delete(1);
         assert_eq!(p.lists.len(), 1);
+    }
+
+    #[test]
+    fn add_under_matches_components() {
+        let t = |s: &str| Track { path: p(s), ..Default::default() };
+        let tracks = [t("/m/a/1.mp3"), t("/m/ab/2.mp3"), t("/m/a/s/3.mp3")];
+        let mut ps = Playlists::default();
+        let id = ps.create("A").unwrap();
+        assert!(ps.add_under(id, Path::new("/m/a"), &tracks));
+        assert_eq!(ps.get(id).unwrap().tracks, vec![p("/m/a/1.mp3"), p("/m/a/s/3.mp3")]);
+        assert!(!ps.add_under(id, Path::new("/m/a"), &tracks));
+        assert!(!ps.add_under(99, Path::new("/m/a"), &tracks));
+        assert!(ps.add_many(id, [p("/m/a/1.mp3"), p("/z"), p("/z"), p("/y")]));
+        assert_eq!(ps.get(id).unwrap().tracks[2..], [p("/z"), p("/y")]);
     }
 }
