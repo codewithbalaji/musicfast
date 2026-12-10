@@ -37,9 +37,9 @@ There is no release yet: until v0.1.0 is published, [build from source](#build-f
 
 ## Build from source
 
-- **Linux (apt):** `sudo apt install libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libasound2-dev`
+- **Linux (apt):** `sudo apt install build-essential pkg-config libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libasound2-dev`
 - **Windows:** Rust (MSVC toolchain) and Visual Studio Build Tools with a Windows SDK.
-- Then: `cargo build --release --locked`. The binary is `target/release/musicfast` (`musicfast --version` prints the version).
+- Then: `cargo build --release --locked`. The binary is `target/release/musicfast` (`musicfast --version` prints the version; on Windows use `.\musicfast.exe --version | Out-String`).
 
 ## Usage
 
@@ -85,7 +85,13 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first (the product boundaries decide wha
 
 Thanks to [gpui](https://github.com/zed-industries/gpui) (Zed), [gpui-kit](https://github.com/longbridge/gpui-kit) (Longbridge), [rodio](https://github.com/RustAudio/rodio), [cpal](https://github.com/RustAudio/cpal), [symphonia](https://github.com/pdeljanov/Symphonia), [lofty](https://github.com/Serial-ATA/lofty-rs) and [Lucide](https://lucide.dev) icons.
 
-The screenshot shows music by Alexander Nakarada (CC BY 4.0).
+Screenshot music (all public domain (CC0) via FreePD, Internet Archive mirror):
+
+- "Connecting Rainbows" by Kevin MacLeod
+- "Nomadic Sunset" by Alexander Nakarada (the cover art "Bits & Pieces" is embedded in this track)
+- "Parhelion" by Alexander Nakarada
+- "River Meditation" by Jason Shaw
+- "Stereotype News" by Rafael Krux
 
 ## License
 

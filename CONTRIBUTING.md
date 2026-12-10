@@ -14,7 +14,7 @@ If you are unsure whether an idea fits, open a feature request first.
 
 ## Build, run and test
 
-Rust 1.95 or newer (see `rust-version` in `Cargo.toml`). On Debian or Ubuntu you need `libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libasound2-dev`. On Windows you need the MSVC build tools with a Windows SDK.
+Rust 1.95 or newer (see `rust-version` in `Cargo.toml`). On Debian or Ubuntu you need `build-essential pkg-config libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libasound2-dev`. On Windows you need the MSVC build tools with a Windows SDK.
 
 ```
 cargo build --release --locked
@@ -40,7 +40,7 @@ cargo deny check
 
 ## Test media and screenshots
 
-Use **generated, CC0 or public-domain audio and screenshots only**: in issues, pull requests, README images and test fixtures. Never attach files, screenshots or logs that show private music names, folder paths or your user name. Crop or redact first. Do not commit large media.
+Use **generated, CC0/public-domain, or CC BY (with credit in the README) audio and screenshots only**: in issues, pull requests, README images and test fixtures. Never attach files, screenshots or logs that show private music names, folder paths or your user name. Crop or redact first. Do not commit large media.
 
 ## Commits and pull requests
 
@@ -56,7 +56,7 @@ Push a tag `vX.Y.Z` that matches the version in `Cargo.toml`. The release workfl
 
 Pinned action SHAs are bumped by hand before each release (no Dependabot).
 
-Before tagging, build the Windows exe on a Windows machine the way the workflow does and run it by hand: start it from Explorer (no console window), play a file, and run `--version` in a terminal. CI cannot start a GUI.
+Before tagging, build the Windows exe on a Windows machine the way the workflow does and run it by hand: start it from Explorer (no console window), play a file, and run `--version` in a terminal (the exe has no console: `.\musicfast.exe --version | Out-String` in PowerShell, `musicfast.exe --version | more` in cmd). CI cannot start a GUI.
 
 ## Conduct and security
 
