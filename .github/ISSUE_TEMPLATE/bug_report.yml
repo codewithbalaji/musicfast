@@ -12,7 +12,7 @@ body:
     id: version
     attributes:
       label: MusicFast version and how you installed it
-      description: Output of `musicfast --version`.
+      description: Output of `musicfast --version`. On Windows use `.\musicfast.exe --version | Out-String` (PowerShell) or `musicfast.exe --version | more` (cmd).
       placeholder: "0.1.0 from the .deb / the tarball / the Windows zip / cargo build from commit abc1234"
     validations:
       required: true
