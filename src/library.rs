@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use lofty::config::ParseOptions;
@@ -33,7 +33,9 @@ pub struct Library {
 
 const EXTS: [&str; 5] = ["mp3", "flac", "ogg", "m4a", "wav"];
 pub fn is_audio(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -54,7 +56,13 @@ pub fn is_root(p: &Path) -> bool {
 pub fn classify(paths: &[PathBuf]) -> Dropped {
     let mut d = Dropped::default();
     for p in paths {
-        let canon = if p.is_absolute() { std::fs::canonicalize(p).ok().filter(|c| c.to_str().is_some()) } else { None };
+        let canon = if p.is_absolute() {
+            std::fs::canonicalize(p)
+                .ok()
+                .filter(|c| c.to_str().is_some())
+        } else {
+            None
+        };
         let Some(c) = canon else {
             d.skipped += 1;
             continue;
@@ -84,20 +92,26 @@ const MAX_ART: usize = 8 * 1024 * 1024;
 fn read_track(p: &Path) -> Track {
     let mut t = Track {
         path: p.to_path_buf(),
-        title: p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+        title: p
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default(),
         ..Default::default()
     };
     let r = catch_unwind(AssertUnwindSafe(|| {
-        Probe::open(p)?.options(ParseOptions::new().read_cover_art(false)).read()
+        Probe::open(p)?
+            .options(ParseOptions::new().read_cover_art(false))
+            .read()
     }));
     match r {
         Ok(Ok(f)) => {
             t.duration_ms = f.properties().duration().as_millis() as u64;
             if let Some(tag) = f.primary_tag().or_else(|| f.first_tag()) {
                 if let Some(v) = tag.title()
-                    && !v.is_empty() {
-                        t.title = v.into_owned();
-                    }
+                    && !v.is_empty()
+                {
+                    t.title = v.into_owned();
+                }
                 t.artist = tag.artist().map(|v| v.into_owned()).unwrap_or_default();
                 t.album = tag.album().map(|v| v.into_owned()).unwrap_or_default();
                 t.track_no = tag.track();
@@ -141,7 +155,9 @@ pub fn scan(folders: &[PathBuf], files: &[PathBuf]) -> Vec<Track> {
     }
     for p in files {
         // A missing file (unplugged drive) is skipped silently.
-        let Ok(m) = std::fs::metadata(p) else { continue };
+        let Ok(m) = std::fs::metadata(p) else {
+            continue;
+        };
         if !p.is_absolute() || !is_audio(p) || p.to_str().is_none() || !m.is_file() {
             log::warn!("scan: skipping extra file {}", p.display());
             continue;
@@ -163,7 +179,11 @@ pub fn read_art(path: &Path) -> Option<(gpui::ImageFormat, Vec<u8>)> {
     }
     let f = catch_unwind(|| lofty::read_from_path(path)).ok()?.ok()?;
     let tag = f.primary_tag().or_else(|| f.first_tag())?;
-    let pic = tag.pictures().iter().find(|p| p.pic_type() == PictureType::CoverFront).or_else(|| tag.pictures().first())?;
+    let pic = tag
+        .pictures()
+        .iter()
+        .find(|p| p.pic_type() == PictureType::CoverFront)
+        .or_else(|| tag.pictures().first())?;
     if pic.data().len() > MAX_ART {
         return None;
     }
@@ -200,7 +220,11 @@ mod tests {
         titles.sort();
         assert_eq!(titles, ["a", "b", "c"]);
         for x in &t {
-            let want = match x.title.as_str() { "a" => 2000, "b" => 3000, _ => 1000 };
+            let want = match x.title.as_str() {
+                "a" => 2000,
+                "b" => 3000,
+                _ => 1000,
+            };
             assert!(x.duration_ms.abs_diff(want) <= 1000, "{x:?}");
         }
     }
@@ -231,7 +255,11 @@ mod tests {
         let d = fixture("special");
         write_sine(&d.join("real.wav"), 1).unwrap();
         std::os::unix::fs::symlink(d.join("real.wav"), d.join("link.wav")).unwrap();
-        let ok = std::process::Command::new("mkfifo").arg(d.join("x.wav")).status().unwrap().success();
+        let ok = std::process::Command::new("mkfifo")
+            .arg(d.join("x.wav"))
+            .status()
+            .unwrap()
+            .success();
         assert!(ok);
         let t = scan(&[d], &[]);
         assert_eq!(t.len(), 1);
@@ -243,7 +271,10 @@ mod tests {
         let d = fixture("broken");
         std::fs::write(d.join("bad.mp3"), b"not audio").unwrap();
         let t = scan(&[d], &[]);
-        assert_eq!((t.len(), t[0].title.as_str(), t[0].duration_ms), (1, "bad", 0));
+        assert_eq!(
+            (t.len(), t[0].title.as_str(), t[0].duration_ms),
+            (1, "bad", 0)
+        );
     }
 
     #[test]
@@ -253,12 +284,22 @@ mod tests {
     }
 
     #[test]
+    // The mutations of `input` and `skipped` are unix-only.
+    #[cfg_attr(not(unix), allow(unused_mut))]
     fn classify_sorts_and_skips() {
         let d = std::fs::canonicalize(fixture("classify")).unwrap();
         write_sine(&d.join("a.wav"), 1).unwrap();
         std::fs::write(d.join("b.MP3"), b"x").unwrap();
         std::fs::write(d.join("n.txt"), b"x").unwrap();
-        let mut input = vec![d.join("sub"), d.join("a.wav"), d.join("b.MP3"), d.join("n.txt"), d.join("missing.mp3"), PathBuf::from("rel.mp3"), d.join("a.wav")];
+        let mut input = vec![
+            d.join("sub"),
+            d.join("a.wav"),
+            d.join("b.MP3"),
+            d.join("n.txt"),
+            d.join("missing.mp3"),
+            PathBuf::from("rel.mp3"),
+            d.join("a.wav"),
+        ];
         let mut skipped = 3;
         #[cfg(unix)]
         {
@@ -267,13 +308,25 @@ mod tests {
             std::fs::write(d.join(std::ffi::OsStr::from_bytes(b"\xff.mp3")), b"x").unwrap();
             std::os::unix::fs::symlink(d.join("n.txt"), d.join("l.mp3")).unwrap();
             input.push(d.join("l.mp3"));
-            let ok = std::process::Command::new("mkfifo").arg(d.join("f.mp3")).status().unwrap().success();
+            let ok = std::process::Command::new("mkfifo")
+                .arg(d.join("f.mp3"))
+                .status()
+                .unwrap()
+                .success();
             assert!(ok);
             input.push(d.join("f.mp3"));
             skipped += 3;
         }
         let r = classify(&input);
-        assert_eq!(r, Dropped { dirs: vec![d.join("sub")], files: vec![d.join("a.wav"), d.join("b.MP3")], skipped, root: false });
+        assert_eq!(
+            r,
+            Dropped {
+                dirs: vec![d.join("sub")],
+                files: vec![d.join("a.wav"), d.join("b.MP3")],
+                skipped,
+                root: false
+            }
+        );
     }
 
     #[test]
@@ -306,7 +359,14 @@ mod tests {
         write_sine(&o.join("out.wav"), 1).unwrap();
         write_sine(&o.join("deep/d.wav"), 1).unwrap();
         #[allow(unused_mut)]
-        let mut files = vec![o.join("out.wav"), a.join("in.wav"), o.join("out.wav"), o.join("deep"), o.join("missing.wav"), PathBuf::from("rel.wav")];
+        let mut files = vec![
+            o.join("out.wav"),
+            a.join("in.wav"),
+            o.join("out.wav"),
+            o.join("deep"),
+            o.join("missing.wav"),
+            PathBuf::from("rel.wav"),
+        ];
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&o, d.join("lnk.wav")).unwrap();
@@ -322,7 +382,13 @@ mod tests {
     fn extra_files_serde_default() {
         let l: Library = serde_json::from_str(r#"{"folders":[],"tracks":[]}"#).unwrap();
         assert!(l.extra_files.is_empty());
-        let l = Library { extra_files: vec!["/a.mp3".into()], ..Default::default() };
-        assert_eq!(serde_json::from_str::<Library>(&serde_json::to_string(&l).unwrap()).unwrap(), l);
+        let l = Library {
+            extra_files: vec!["/a.mp3".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::from_str::<Library>(&serde_json::to_string(&l).unwrap()).unwrap(),
+            l
+        );
     }
 }

@@ -1,0 +1,58 @@
+name: Bug report
+description: Something does not work, the app crashed, or playback is wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy warning.** Do not attach screenshots or files that show private data (music file names, folder paths, your user name). Crop or redact first, or reproduce the problem with generated or public-domain audio.
+
+        Vulnerabilities do not belong here: report them privately (see SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: MusicFast version and how you installed it
+      description: Output of `musicfast --version`. On Windows use `.\musicfast.exe --version | Out-String` (PowerShell) or `musicfast.exe --version | more` (cmd).
+      placeholder: "0.1.0 from the .deb / the tarball / the Windows zip / cargo build from commit abc1234"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS, desktop and session
+      placeholder: "Ubuntu 24.04, GNOME, Wayland / Windows 11"
+    validations:
+      required: true
+  - type: input
+    id: format
+    attributes:
+      label: Audio format involved
+      placeholder: "MP3 / FLAC / Ogg Vorbis / WAV / M4A, or none"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Terminal output (optional)
+      description: "Start MusicFast from a terminal with `RUST_LOG=info musicfast 2>&1` and paste what it prints. Logs contain folder and file paths. Replace your user name and private file names before pasting."
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: What I pasted or attached contains no private file names or paths.
+          required: true

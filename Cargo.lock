@@ -4923,6 +4923,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
+name = "musicfast"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cpal",
+ "dirs 7.0.0",
+ "embed-resource",
+ "env_logger",
+ "gpui-kit",
+ "gpui-kit-assets",
+ "lofty",
+ "log",
+ "rodio",
+ "serde",
+ "serde_json",
+ "walkdir 3.1.0",
+]
+
+[[package]]
 name = "naga"
 version = "30.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6927,24 +6946,6 @@ dependencies = [
  "siphasher",
  "toml 0.8.23",
  "triomphe",
-]
-
-[[package]]
-name = "rust-music-player"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cpal",
- "dirs 7.0.0",
- "env_logger",
- "gpui-kit",
- "gpui-kit-assets",
- "lofty",
- "log",
- "rodio",
- "serde",
- "serde_json",
- "walkdir 3.1.0",
 ]
 
 [[package]]

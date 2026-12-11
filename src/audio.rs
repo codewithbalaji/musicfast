@@ -1,11 +1,11 @@
 // No `crate::` imports: examples/audio_check.rs includes this file via #[path].
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player};
 use std::{
     f64::consts::TAU,
     fs::File,
     io::Write,
-    panic::{catch_unwind, AssertUnwindSafe},
+    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -26,7 +26,7 @@ impl Audio {
         let mut host = format!("{:?}", rodio::cpal::default_host().id());
         #[cfg(target_os = "linux")]
         {
-            use rodio::cpal::{self, traits::HostTrait, HostId};
+            use rodio::cpal::{self, HostId, traits::HostTrait};
             if cpal::default_host().id() != HostId::PulseAudio {
                 // Retry Pulse once; on any failure keep the default sink.
                 let pulse = cpal::host_from_id(HostId::PulseAudio)
@@ -43,7 +43,12 @@ impl Audio {
         }
         log::info!("audio host: {host}");
         let player = Player::connect_new(sink.mixer());
-        Ok(Audio { _sink: sink, player, loaded: None, ended: false })
+        Ok(Audio {
+            _sink: sink,
+            player,
+            loaded: None,
+            ended: false,
+        })
     }
 
     pub fn load(&mut self, path: &Path, play: bool) -> Result<()> {
@@ -104,10 +109,13 @@ impl Audio {
 
     pub fn seek(&mut self, pos: Duration) -> Result<()> {
         if self.ended
-            && let Some(p) = self.loaded.clone() {
-                self.load(&p, false)?;
-            }
-        self.player.try_seek(pos).map_err(|e| anyhow::anyhow!("seek failed: {e}"))
+            && let Some(p) = self.loaded.clone()
+        {
+            self.load(&p, false)?;
+        }
+        self.player
+            .try_seek(pos)
+            .map_err(|e| anyhow::anyhow!("seek failed: {e}"))
     }
 }
 

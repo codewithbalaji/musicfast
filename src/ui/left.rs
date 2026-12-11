@@ -23,12 +23,23 @@ pub fn left(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
     let title = match (app.current_path(), track) {
         (None, _) => "No track".to_string(),
         (_, Some(t)) => t.title.clone(),
-        (Some(p), None) => p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+        (Some(p), None) => p
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default(),
     };
     let artist = track.map(|t| t.artist.clone()).unwrap_or_default();
     let art = match &app.art {
-        Some(a) => div().size(px(170.)).child(img(a.clone()).size_full().object_fit(ObjectFit::Cover)),
-        None => div().size(px(170.)).bg(rgb(0x3a3a3a)).flex().items_center().justify_center().child(Icon::new(IconName::Music).size_8()),
+        Some(a) => div()
+            .size(px(170.))
+            .child(img(a.clone()).size_full().object_fit(ObjectFit::Cover)),
+        None => div()
+            .size(px(170.))
+            .bg(rgb(0x3a3a3a))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(Icon::new(IconName::Music).size_8()),
     };
     let playing = app.is_playing();
     div()
@@ -43,19 +54,48 @@ pub fn left(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
         .items_center()
         .bg(rgb(0x262626))
         .child(
-            div().absolute().right_1().top_0().bottom_0().flex().items_center().child(
-                Button::new("collapse").ghost().icon(Icon::new(IconName::ChevronsLeft)).on_click(cx.listener(|t, _, _, cx| t.set_left_collapsed(true, cx))),
-            ),
+            div()
+                .absolute()
+                .right_1()
+                .top_0()
+                .bottom_0()
+                .flex()
+                .items_center()
+                .child(
+                    Button::new("collapse")
+                        .ghost()
+                        .icon(Icon::new(IconName::ChevronsLeft))
+                        .on_click(cx.listener(|t, _, _, cx| t.set_left_collapsed(true, cx))),
+                ),
         )
         .child(art)
-        .child(div().max_w_full().truncate().text_2xl().font_weight(FontWeight::BOLD).text_color(rgb(0xffffff)).child(title))
-        .child(div().max_w_full().truncate().text_color(rgb(0xffffff)).child(artist))
+        .child(
+            div()
+                .max_w_full()
+                .truncate()
+                .text_2xl()
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(0xffffff))
+                .child(title),
+        )
+        .child(
+            div()
+                .max_w_full()
+                .truncate()
+                .text_color(rgb(0xffffff))
+                .child(artist),
+        )
         .child(
             div()
                 .h_flex()
                 .gap_3()
                 .items_center()
-                .child(Button::new("prev").ghost().icon(Icon::new(IconName::SkipBack)).on_click(cx.listener(|t, _, w, cx| t.prev(w, cx))))
+                .child(
+                    Button::new("prev")
+                        .ghost()
+                        .icon(Icon::new(IconName::SkipBack))
+                        .on_click(cx.listener(|t, _, w, cx| t.prev(w, cx))),
+                )
                 .child(
                     Button::new("play")
                         .ghost()
@@ -64,10 +104,22 @@ pub fn left(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
                         .w(px(48.))
                         .h(px(48.))
                         .rounded_full()
-                        .icon(Icon::new(if playing { IconName::Pause } else { IconName::Play }).text_color(rgb(0xffffff)))
+                        .icon(
+                            Icon::new(if playing {
+                                IconName::Pause
+                            } else {
+                                IconName::Play
+                            })
+                            .text_color(rgb(0xffffff)),
+                        )
                         .on_click(cx.listener(|t, _, w, cx| t.toggle_play(w, cx))),
                 )
-                .child(Button::new("next").ghost().icon(Icon::new(IconName::SkipForward)).on_click(cx.listener(|t, _, w, cx| t.next(w, cx)))),
+                .child(
+                    Button::new("next")
+                        .ghost()
+                        .icon(Icon::new(IconName::SkipForward))
+                        .on_click(cx.listener(|t, _, w, cx| t.next(w, cx))),
+                ),
         )
         .child(
             div()
@@ -82,7 +134,14 @@ pub fn left(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
                 .child(
                     Button::new("repeat")
                         .ghost()
-                        .icon(mode_icon(if app.state.repeat == Repeat::One { IconName::Repeat1 } else { IconName::Repeat }, app.state.repeat != Repeat::Off))
+                        .icon(mode_icon(
+                            if app.state.repeat == Repeat::One {
+                                IconName::Repeat1
+                            } else {
+                                IconName::Repeat
+                            },
+                            app.state.repeat != Repeat::Off,
+                        ))
                         .on_click(cx.listener(|t, _, _, cx| t.cycle_repeat(cx))),
                 ),
         )
@@ -92,7 +151,11 @@ pub fn left(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElement {
                 .gap_2()
                 .items_center()
                 .child(Icon::new(IconName::Volume1))
-                .child(div().w(px(130.)).child(crate::ui::bar::bar(&app.volume, false, cx)))
+                .child(
+                    div()
+                        .w(px(130.))
+                        .child(crate::ui::bar::bar(&app.volume, false, cx)),
+                )
                 .child(Icon::new(IconName::Volume2)),
         )
 }
@@ -108,14 +171,37 @@ pub fn bottom_bar(app: &PlayerApp, cx: &mut Context<PlayerApp>) -> impl IntoElem
         .py_3()
         .bg(rgb(0x262626))
         .children(app.state.left_collapsed.then(|| {
-            let play = if app.is_playing() { IconName::Pause } else { IconName::Play };
+            let play = if app.is_playing() {
+                IconName::Pause
+            } else {
+                IconName::Play
+            };
             div()
                 .h_flex()
-                .child(Button::new("mini-prev").ghost().icon(Icon::new(IconName::SkipBack)).on_click(cx.listener(|t, _, w, cx| t.prev(w, cx))))
-                .child(Button::new("mini-play").ghost().icon(Icon::new(play)).on_click(cx.listener(|t, _, w, cx| t.toggle_play(w, cx))))
-                .child(Button::new("mini-next").ghost().icon(Icon::new(IconName::SkipForward)).on_click(cx.listener(|t, _, w, cx| t.next(w, cx))))
+                .child(
+                    Button::new("mini-prev")
+                        .ghost()
+                        .icon(Icon::new(IconName::SkipBack))
+                        .on_click(cx.listener(|t, _, w, cx| t.prev(w, cx))),
+                )
+                .child(
+                    Button::new("mini-play")
+                        .ghost()
+                        .icon(Icon::new(play))
+                        .on_click(cx.listener(|t, _, w, cx| t.toggle_play(w, cx))),
+                )
+                .child(
+                    Button::new("mini-next")
+                        .ghost()
+                        .icon(Icon::new(IconName::SkipForward))
+                        .on_click(cx.listener(|t, _, w, cx| t.next(w, cx))),
+                )
         }))
         .child(if known { mmss(app.pos) } else { "--:--".into() })
-        .child(div().flex_1().child(crate::ui::bar::bar(&app.seek, !known, cx)))
+        .child(
+            div()
+                .flex_1()
+                .child(crate::ui::bar::bar(&app.seek, !known, cx)),
+        )
         .child(if known { mmss(total) } else { "--:--".into() })
 }

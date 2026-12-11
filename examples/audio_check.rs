@@ -13,7 +13,11 @@ fn secs(s: f64) -> Duration {
 fn near(a: &Audio, want: f64, tol: f64, what: &str) -> Result<(), String> {
     let got = a.position().as_secs_f64();
     println!("  {what}: position {got:.2}s (want {want:.1}±{tol})");
-    if (got - want).abs() <= tol { Ok(()) } else { Err(format!("{what}: {got:.2}s")) }
+    if (got - want).abs() <= tol {
+        Ok(())
+    } else {
+        Err(format!("{what}: {got:.2}s"))
+    }
 }
 
 fn check(a: &mut Audio, f: &std::path::Path, dur: f64) -> Result<(), String> {
@@ -70,10 +74,15 @@ fn main() {
     for f in &files {
         println!("{}", f.display());
         use lofty::file::AudioFile;
-        let dur = lofty::read_from_path(f).map(|t| t.properties().duration().as_secs_f64()).unwrap_or(0.0);
+        let dur = lofty::read_from_path(f)
+            .map(|t| t.properties().duration().as_secs_f64())
+            .unwrap_or(0.0);
         if dur < 12.0 {
             bad = true;
-            println!("FAIL {}: unknown/short duration ({dur:.1}s, need >= 12s)", f.display());
+            println!(
+                "FAIL {}: unknown/short duration ({dur:.1}s, need >= 12s)",
+                f.display()
+            );
             continue;
         }
         match check(&mut a, f, dur) {

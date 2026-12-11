@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Smaller target/ and faster links; CI never needs debuginfo.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+jobs:
+  linux:
+    name: Linux (fmt, clippy, test)
+    # Same image as the release build, so a 22.04-only failure shows up before the tag.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # NEEDED (objdump) are libasound, libxcb, libxkbcommon(-x11), libgcc_s, libm, libc. gpui draws with wgpu and
+      # loads fonts in pure Rust, so fontconfig and freetype are not linked. Under WSLg (LD_DEBUG=libs) the app also
+      # dlopen'd libwayland-client, libvulkan and libEGL.
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libasound2-dev
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      # The unit tests need neither a display nor an audio device.
+      - name: Test
+        run: cargo test --locked
+
+  deny:
+    name: cargo-deny (licences, advisories, sources, bans)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Not the cargo-deny-action container: its old cargo cannot resolve the pinned gpui-kit git rev.
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --no-self-update
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-deny@0.22.2
+      - name: cargo deny
+        run: cargo deny --locked check
+
+  windows:
+    name: Windows (clippy, test)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      # CI never builds the release-only GUI subsystem; release.yml does (and checks --version).
+      - name: Test
+        run: cargo test --locked
